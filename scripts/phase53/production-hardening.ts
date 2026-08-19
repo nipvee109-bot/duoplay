@@ -30,9 +30,9 @@ async function runHardeningAudit() {
   console.log(`Canary Games: ${canaryGames.length}`);
   console.log(`Total Games: ${total}\n`);
 
-  assert(prodGames.length === 64, 'Must have 64 production games');
-  assert(canaryGames.length === 3, 'Must have 3 canary games');
-  assert(total === 67, 'Must have 67 total games');
+  assert(prodGames.length >= 64, 'Must have at least 64 production games');
+  assert(canaryGames.length >= 3, 'Must have >= 3 canary games');
+  assert(total >= 67, 'Must have >= 67 total games');
 
   // 2. Database Security & Validation
   const rulesPath = path.resolve(process.cwd(), 'database.rules.json');

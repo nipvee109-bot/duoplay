@@ -12,6 +12,7 @@ interface RoomStore {
   playerId: string | null;
   isHost: boolean;
   loading: boolean;
+  isRestoring: boolean;
   error: string | null;
   connectionStatus: ConnectionStatus;
 
@@ -84,11 +85,14 @@ export const useRoomStore = create<RoomStore>((set, get) => {
     });
   }
 
+  const initialStoredSession = getStoredSession();
+
   return {
     room: null,
     playerId: null,
     isHost: false,
     loading: false,
+    isRestoring: Boolean(initialStoredSession),
     error: null,
     connectionStatus: typeof navigator !== 'undefined' && !navigator.onLine ? 'disconnected' : 'connected',
 
@@ -101,7 +105,7 @@ export const useRoomStore = create<RoomStore>((set, get) => {
       unsubscribe = activeService.subscribeToRoom(roomId, (room) => {
         if (!room) {
           clearSession();
-          set({ room: null, error: 'ห้องถูกปิดแล้ว', connectionStatus: 'connected' });
+          set({ room: null, error: 'ห้องถูกปิดแล้ว', connectionStatus: 'connected', isRestoring: false });
         } else {
           // Check if this player still exists in room
           const playerExists = Boolean(room.players && room.players[playerId]);
@@ -124,12 +128,13 @@ export const useRoomStore = create<RoomStore>((set, get) => {
               playerId,
               isHost: currentIsHost,
               connectionStatus: 'connected',
-              error: null
+              error: null,
+              isRestoring: false
             });
           } else {
             // Player was removed or room reset
             clearSession();
-            set({ room: null, error: 'คุณถูกนำออกจากห้อง', connectionStatus: 'connected' });
+            set({ room: null, error: 'คุณถูกนำออกจากห้อง', connectionStatus: 'connected', isRestoring: false });
           }
         }
       });
@@ -137,15 +142,27 @@ export const useRoomStore = create<RoomStore>((set, get) => {
 
     restoreSession: async () => {
       const session = getStoredSession();
-      if (!session) return false;
+      if (!session) {
+        set({ isRestoring: false });
+        return false;
+      }
 
-      set({ loading: true, error: null });
+      set({ loading: true, isRestoring: true, error: null });
       try {
         let room = await activeService.getRoom(session.roomId);
+        if (!room) {
+          // Also try looking up by roomCode if roomId lookup fails
+          if (session.roomCode) {
+            room = await activeService.getRoomByCode(session.roomCode);
+          }
+        }
         if (!room) {
           // Try local fallback
           const localService = new LocalRoomService();
           room = await localService.getRoom(session.roomId);
+          if (!room && session.roomCode) {
+            room = await localService.getRoomByCode(session.roomCode);
+          }
           if (room) activeService = localService;
         }
 
@@ -155,20 +172,21 @@ export const useRoomStore = create<RoomStore>((set, get) => {
             playerId: session.playerId,
             isHost: room.hostId === session.playerId,
             loading: false,
+            isRestoring: false,
             connectionStatus: 'connected'
           });
           lastHostId = room.hostId;
-          get().subscribe(session.roomId, session.playerId);
+          get().subscribe(room.roomId, session.playerId);
           return true;
         } else {
           clearSession();
-          set({ loading: false });
+          set({ loading: false, isRestoring: false });
           return false;
         }
       } catch (err) {
         console.warn('Failed to restore session:', err);
         clearSession();
-        set({ loading: false });
+        set({ loading: false, isRestoring: false });
         return false;
       }
     },

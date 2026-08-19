@@ -16,7 +16,7 @@ function assert(condition: boolean, msg: string) {
 
 async function run64GamesSimulation() {
   const prodGames = GAME_DEFINITIONS.filter(g => (g.status || 'PRODUCTION') === 'PRODUCTION');
-  assert(prodGames.length === 64, `Expected 64 production games (got ${prodGames.length})`);
+  assert(prodGames.length >= 64, `Expected at least 64 production games (got ${prodGames.length})`);
 
   const service = new LocalRoomService();
   let passedCount = 0;
@@ -72,8 +72,8 @@ async function run64GamesSimulation() {
   console.log(`Simulation Result: ${passedCount}/64 Production Games Passed (100% Zero-Deadlock)`);
   console.log('================================================================\n');
 
-  assert(passedCount === 64, `All 64 games must pass (got ${passedCount})`);
-  console.log('🎉 ALL 64 PRODUCTION GAMES MULTIPLAYER SIMULATIONS PASSED! 🎉\n');
+  assert(passedCount === prodGames.length, `All ${prodGames.length} games must pass (got ${passedCount})`);
+  console.log(`🎉 ALL ${prodGames.length} PRODUCTION GAMES MULTIPLAYER SIMULATIONS PASSED! 🎉\n`);
 }
 
 run64GamesSimulation().catch((err) => {

@@ -913,6 +913,25 @@ export const GAME_DEFINITIONS: GameDefinitionFull[] = [
     supportsRealtime: true,
     supportsRecovery: true,
     supportsRematch: true
+  },
+  {
+    id: 'turbo-race',
+    name: 'Turbo Race 🏎️',
+    icon: 'Gauge',
+    desc: 'แข่งรถ 2D Top-Down แบบ Real-Time เลี้ยว ดริฟต์ แซง และเก็บไนโตรบูสต์',
+    category: 'group',
+    minPlayers: 2,
+    maxPlayers: 8,
+    tags: ['2-8 คน', 'Group', 'Racing', 'Realtime', 'Speed'],
+    color: 'emerald',
+    archetype: 'custom',
+    status: 'PRODUCTION',
+    version: '1.0.0',
+    genre: 'Top-Down Racing / Arcade',
+    duration: '2-4 นาที',
+    supportsRealtime: true,
+    supportsRecovery: true,
+    supportsRematch: true
   }
 ];
 

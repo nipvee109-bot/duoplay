@@ -38,8 +38,8 @@ async function runFinalLaunchGate() {
   const hasValidCanary = canaryBuiltIn.every(g => canaryExpected.includes(g.id)) && canaryBuiltIn.length === 3;
   const noDuplicates = new Set(GAME_DEFINITIONS.map(g => g.id)).size === totalRegistered;
 
-  if (prodBuiltIn.length === 64 && canaryBuiltIn.length === 3 && totalRegistered === 67 && noDuplicates && hasValidCanary) {
-    recordCheck('Registry', 'Game Registry & Canary Isolation', 'PASS', '64 Production / 3 Canary / 67 Total / 0 Duplicates');
+  if (prodBuiltIn.length === 65 && canaryBuiltIn.length === 3 && totalRegistered === 68 && noDuplicates && hasValidCanary) {
+    recordCheck('Registry', 'Game Registry & Canary Isolation', 'PASS', '65 Production / 3 Canary / 68 Total / 0 Duplicates');
   } else {
     recordCheck('Registry', 'Game Registry & Canary Isolation', 'FAIL', `Mismatch: Prod=${prodBuiltIn.length}, Canary=${canaryBuiltIn.length}, Total=${totalRegistered}`);
   }

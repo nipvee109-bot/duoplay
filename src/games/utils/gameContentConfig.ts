@@ -34,14 +34,23 @@ export const GAME_CONTENT_CONFIGS: Record<string, GameContentMetadata> = {
   },
 
   // ─── 2. QUIZ & MULTIPLE CHOICE ───────────────────────────────────────────
-  'fastest-finger': {
-    gameId: 'fastest-finger',
+  'brain-rush': {
+    gameId: 'brain-rush',
     contentType: 'QUIZ',
     dynamic: true,
     minUniqueContent: 100,
     supportsProceduralGeneration: false,
     antiRepeat: true,
-    description: 'ใครไวกว่ากัน สปีดควิซพร้อมคำตอบสลับตำแหน่ง',
+    description: 'สปีดควิซสายฟ้า 10 ข้อ คิดไวตอบไว',
+  },
+  'fastest-finger': {
+    gameId: 'fastest-finger',
+    contentType: 'REACTION',
+    dynamic: true,
+    minUniqueContent: 100,
+    supportsProceduralGeneration: false,
+    antiRepeat: true,
+    description: 'ดวลปฏิกิริยาสะท้อน Reflex ใครไวกว่ากัน',
   },
   'who-is-faster': {
     gameId: 'who-is-faster',
@@ -555,6 +564,15 @@ export const GAME_CONTENT_CONFIGS: Record<string, GameContentMetadata> = {
     supportsProceduralGeneration: false,
     antiRepeat: false,
     description: 'เปิดกล่องสุ่มดวง (ระบบสุ่มของรางวัล/บทลงโทษสด)',
+  },
+  'turbo-race': {
+    gameId: 'turbo-race',
+    contentType: 'SPECIAL',
+    dynamic: false,
+    minUniqueContent: 10,
+    supportsProceduralGeneration: false,
+    antiRepeat: false,
+    description: 'แข่งรถ 2D Top-Down แบบ Real-Time เลี้ยว ดริฟต์ แซง และเก็บไนโตรบูสต์',
   },
 };
 

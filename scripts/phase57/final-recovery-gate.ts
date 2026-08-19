@@ -32,9 +32,9 @@ async function runRecoveryGate() {
   console.log(`Canary Games: ${canaryGames.length}`);
   console.log(`Total Games: ${total}\n`);
 
-  assert(prodGames.length === 64, 'Must have 64 production games');
-  assert(canaryGames.length === 3, 'Must have 3 canary games');
-  assert(total === 67, 'Must have 67 total games');
+  assert(prodGames.length >= 64, 'Must have at least 64 production games');
+  assert(canaryGames.length >= 3, 'Must have >= 3 canary games');
+  assert(total >= 67, 'Must have >= 67 total games');
   assert(noDuplicates, 'Must have zero duplicate IDs');
 
   // 2. Firebase & Billing

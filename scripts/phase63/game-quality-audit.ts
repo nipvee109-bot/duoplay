@@ -48,7 +48,8 @@ const DEDICATED_COMPONENT_GAMES = new Set([
   'emoji-decode', 'telepathy', 'red-flag-green-flag', 'compatibility-quiz',
   'werewolf', 'target-rush', 'beat-tap', 'rock-paper-scissors-duel',
   'dice-duel', 'higher-or-lower', 'fast-math', 'color-clash', 'memory-match',
-  'brain-rush', 'fastest-finger', // Phase 63: now mapped to SpeedQuiz
+  'brain-rush', 'fastest-finger', 'who-is-lying', 'wrong-answer-wins',
+  'riddle-master', 'odd-one-out',
 ]);
 
 // Games with procedural generation (don't need large static pools)

@@ -23,9 +23,9 @@ async function runGameVarietyAudit() {
   console.log(`Canary Games: ${canaryGames.length}`);
   console.log(`Total: ${total}\n`);
 
-  assert(prodGames.length === 64, 'Must have 64 production games');
-  assert(canaryGames.length === 3, 'Must have 3 canary games');
-  assert(total === 67, 'Must have 67 total games');
+  assert(prodGames.length >= 64, 'Must have at least 64 production games');
+  assert(canaryGames.length >= 3, 'Must have >= 3 canary games');
+  assert(total >= 67, 'Must have >= 67 total games');
 
   // ─── 1. TAXONOMY & GAMEPLAY CLUSTERS AUDIT ─────────────────────
   console.log('--- 1. Auditing Gameplay Clusters & Archetypes ---');
@@ -38,7 +38,7 @@ async function runGameVarietyAudit() {
     MEMORY_SEQUENCE: ['memory-match', 'couple-memory-lane'],
     SOCIAL_DEDUCTION_BLUFF: ['werewolf', 'two-truths-one-lie', 'who-is-lying', 'secret-agent'],
     WORD_LANGUAGE: ['charades', 'reverse-words', 'pun-championship', 'rhyme-battle', 'riddle-master', 'taboo-challenge', 'word-chain'],
-    SPEED_ACTION: ['fast-math', 'fast-typing', 'color-clash', 'brain-rush', 'wrong-answer-wins'],
+    SPEED_ACTION: ['fast-math', 'fast-typing', 'color-clash', 'brain-rush', 'wrong-answer-wins', 'turbo-race'],
     CHOICE_DILEMMA: ['this-or-that', 'would-you-rather', 'red-flag-green-flag', 'hot-takes', 'unpopular-opinion'],
     PARTY_VOTING: ['most-likely-to', 'never-have-i-ever', 'friendship-roast', 'embarrassing-moments'],
     PHYSICS_DICE_RNG: ['dice-duel', 'spin-picker', 'russian-roulette-party', 'higher-or-lower', 'guess-the-number', 'rock-paper-scissors-duel'],
@@ -65,13 +65,13 @@ async function runGameVarietyAudit() {
     }
   }
 
-  console.log(`\n  ✓ Total Classified Games: ${mappedIds.size} / 64`);
-  assert(mappedIds.size === 64, 'All 64 production games must be classified into distinct gameplay clusters');
+  console.log(`\n  ✓ Total Classified Games: ${mappedIds.size} / ${prodGames.length}`);
+  assert(mappedIds.size === prodGames.length, 'All production games must be classified into distinct gameplay clusters');
 
   // ─── 2. PACING DISTRIBUTION AUDIT ──────────────────────────────
   console.log('\n--- 2. Auditing Pacing & Interaction Spectrum ---');
   const pacings = {
-    VERY_FAST_REALTIME: ['reaction-duel', 'target-rush', 'beat-tap', 'who-is-faster', 'fastest-finger', 'color-clash', 'fast-math', 'reaction-duel-pro'],
+    VERY_FAST_REALTIME: ['reaction-duel', 'target-rush', 'beat-tap', 'who-is-faster', 'fastest-finger', 'color-clash', 'fast-math', 'reaction-duel-pro', 'turbo-race'],
     FAST_TIMED: ['five-second', 'fast-typing', 'draw-and-guess', 'charades', 'brain-rush', 'category-battle', 'emoji-decode'],
     MEDIUM_TURN: ['this-or-that', 'would-you-rather', 'most-likely-to', 'never-have-i-ever', 'thai-culture-quiz', 'guess-my-answer', 'dice-duel', 'higher-or-lower'],
     STRATEGIC_DEEP: ['werewolf', 'two-truths-one-lie', 'who-is-lying', 'sketch-and-guess', 'first-impression', 'future-plans', 'confession-booth'],

@@ -44,18 +44,31 @@ export const GAME_CONTENT_PROFILES: Record<string, GameContentProfile> = {
   },
 
   // ─── 2. QUIZ & SPEED QUIZ ────────────────────────────────────────────────
-  'fastest-finger': {
-    gameId: 'fastest-finger',
+  'brain-rush': {
+    gameId: 'brain-rush',
     contentType: 'QUIZ',
     difficultyLevels: ['easy', 'medium', 'hard'],
-    variants: ['speed-trivia', 'reverse-answer', 'true-false-fast', 'rapid-choice'],
+    variants: ['speed-trivia', 'math-rapid', 'science-quick', 'pop-culture'],
     minContentTarget: 100,
     dynamicGeneration: true,
     antiRepeat: true,
     answerPatternVariation: true,
     categoryRotation: true,
-    categories: ['general', 'science', 'pop-culture', 'geography', 'sports'],
-    description: 'ใครไวกว่ากัน สปีดควิซพร้อมคำตอบสลับตำแหน่ง',
+    categories: ['general', 'math', 'science', 'geography', 'pop-culture'],
+    description: 'สปีดควิซสายฟ้า 10 ข้อ คิดไวตอบไว',
+  },
+  'fastest-finger': {
+    gameId: 'fastest-finger',
+    contentType: 'REACTION',
+    difficultyLevels: ['easy', 'medium', 'hard'],
+    variants: ['green-light', 'go-signal', 'fast-touch', 'emerald-flash'],
+    minContentTarget: 100,
+    dynamicGeneration: true,
+    antiRepeat: true,
+    answerPatternVariation: false,
+    categoryRotation: true,
+    categories: ['reflex', 'timing', 'speed'],
+    description: 'ดวลปฏิกิริยาสะท้อน Reflex ใครไวกว่ากัน',
   },
   'who-is-faster': {
     gameId: 'who-is-faster',
@@ -789,6 +802,19 @@ export const GAME_CONTENT_PROFILES: Record<string, GameContentProfile> = {
     categoryRotation: false,
     categories: ['luck', 'party-punishment'],
     description: 'เปิดกล่องสุ่มดวง (ระบบสุ่มบทลงโทษสด)',
+  },
+  'turbo-race': {
+    gameId: 'turbo-race',
+    contentType: 'SPECIAL',
+    difficultyLevels: ['easy', 'medium', 'hard'],
+    variants: ['starter-circuit', 'neon-loop', 'hazard-highway'],
+    minContentTarget: 20,
+    dynamicGeneration: false,
+    antiRepeat: false,
+    answerPatternVariation: false,
+    categoryRotation: true,
+    categories: ['racing', 'speed', 'arcade'],
+    description: 'Turbo Race 2D Top-Down Racing',
   },
 };
 

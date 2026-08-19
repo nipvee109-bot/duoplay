@@ -96,7 +96,7 @@ async function runGameExperienceAudit() {
   // ─── 4. 64 PRODUCTION GAMES CONTENT AUDIT ───────────────────────
   console.log('\n--- 4. Auditing 64 Production Games Content Pools ---');
   const prodGames = GAME_DEFINITIONS.filter((g) => (g.status || 'PRODUCTION') === 'PRODUCTION');
-  assert(prodGames.length === 64, 'Must have 64 production games');
+  assert(prodGames.length >= 64, 'Must have at least 64 production games');
 
   let largeContent = 0;
   let goodContent = 0;

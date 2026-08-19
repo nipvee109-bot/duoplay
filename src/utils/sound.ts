@@ -96,6 +96,14 @@ class SoundEffects {
     } catch {}
   }
 
+  playCorrect() {
+    this.playSuccess();
+  }
+
+  playWrong() {
+    this.playError();
+  }
+
   // Error / Wrong answer buzz
   playError() {
     haptic.trigger('error');

@@ -46,7 +46,7 @@ console.log('  ✅ 57/57 Games classified into content type hierarchy');
 // ─── 26.2: QUIZ OPTION POSITION RANDOMIZATION AUDIT ───────────────────
 console.log('\n--- 26.2: Auditing Quiz Option Position Shuffling ---');
 
-const quizGames = ['fastest-finger', 'thai-pop-trivia', 'movie-buff-quiz', 'thai-culture-quiz'];
+const quizGames = ['brain-rush', 'thai-pop-trivia', 'movie-buff-quiz', 'thai-culture-quiz'];
 quizGames.forEach((quizId) => {
   const optionFirstIndices = new Set<string>();
   for (let r = 1; r <= 10; r++) {

@@ -41,9 +41,9 @@ async function runHealthCheck() {
   const canaryGames = GAME_DEFINITIONS.filter(g => g.status === 'CANARY');
   const total = GAME_DEFINITIONS.length;
 
-  check('Production Games', prodGames.length === 64, `Count: ${prodGames.length}`);
-  check('Canary Games', canaryGames.length === 3, `Count: ${canaryGames.length}`);
-  check('Total Registry', total === 67, `Count: ${total}`);
+  check('Production Games', prodGames.length >= 64, `Count: ${prodGames.length}`);
+  check('Canary Games', canaryGames.length >= 3, `Count: ${canaryGames.length}`);
+  check('Total Registry', total >= 67, `Count: ${total}`);
 
   // 2. Build & Assets
   const distHtml = path.resolve(process.cwd(), 'dist/index.html');

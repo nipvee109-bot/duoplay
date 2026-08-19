@@ -60,3 +60,13 @@ class HapticService {
 }
 
 export const haptic = new HapticService();
+
+export const hapticService = {
+  light: () => haptic.trigger('light'),
+  medium: () => haptic.trigger('medium'),
+  heavy: () => haptic.trigger('heavy'),
+  success: () => haptic.trigger('success'),
+  error: () => haptic.trigger('error'),
+  warning: () => haptic.trigger('warning'),
+  trigger: (type: HapticType) => haptic.trigger(type),
+};

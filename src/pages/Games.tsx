@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import {
   Gamepad2,
@@ -32,9 +32,14 @@ import {
   SlidersHorizontal,
   Star,
   Clock,
-  Info
+  Info,
+  Gauge,
+  Puzzle,
+  Lock,
+  ShieldAlert,
+  FlaskConical
 } from 'lucide-react';
-import { getAllGames, GameDefinitionFull } from '../games/gameDefinitions';
+import { getAllGames, getCanaryGames, GameDefinitionFull } from '../games/gameDefinitions';
 import { getExtendedMetadata, recommendationService } from '../services/recommendationService';
 import { ratingService } from '../services/ratingService';
 import { favoriteService } from '../services/favoriteService';
@@ -64,12 +69,20 @@ const IconMap: Record<string, React.ElementType> = {
   HeartHandshake,
   Moon,
   Dice5,
-  Heart
+  Heart,
+  Gauge,
+  Puzzle,
+  Lock,
+  ShieldAlert,
+  FlaskConical
 };
 
 export function Games() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialCategory = searchParams.get('category') === 'canary' ? 'canary' : 'all';
+
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState<'all' | 'couple' | 'friends' | 'group' | 'favorite' | 'recent'>('all');
+  const [category, setCategory] = useState<'all' | 'couple' | 'friends' | 'group' | 'favorite' | 'recent' | 'canary'>(initialCategory);
   const [playerFilter, setPlayerFilter] = useState<'all' | '2' | '3-5' | '6+'>('all');
   const [durationFilter, setDurationFilter] = useState<'all' | 'fast' | 'medium' | 'long'>('all');
   const [sortBy, setSortBy] = useState<'trending' | 'rating' | 'players' | 'name'>('trending');
@@ -80,6 +93,7 @@ export function Games() {
 
   const navigate = useNavigate();
   const allGames = getAllGames();
+  const canaryGames = getCanaryGames();
 
   useEffect(() => {
     analytics.track('PAGE_VIEW', { source: 'games_catalog' });
@@ -96,7 +110,9 @@ export function Games() {
   }, []);
 
   const filteredAndSortedGames = useMemo(() => {
-    return allGames
+    const basePool = category === 'canary' ? canaryGames : allGames;
+
+    return basePool
       .filter((g) => {
         const meta = getExtendedMetadata(g.id);
 
@@ -146,7 +162,7 @@ export function Games() {
         // Default Trending
         return 0;
       });
-  }, [allGames, search, category, playerFilter, durationFilter, selectedTag, sortBy, favorites, recentGames]);
+  }, [allGames, canaryGames, search, category, playerFilter, durationFilter, selectedTag, sortBy, favorites, recentGames]);
 
   const handleShareGame = (game: GameDefinitionFull, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -172,10 +188,14 @@ export function Games() {
       {/* ─── SEARCH & HEADER ───────────────────────────────── */}
       <div className="w-full text-center mb-6">
         <h1 className="text-3xl font-black text-slate-900 mb-2">
-          คลังเกม DuoPlay ({allGames.length} เกม) 🎮
+          {category === 'canary'
+            ? `คลังเกมทดสอบ Canary (${canaryGames.length} เกม) 🧪`
+            : `คลังเกม DuoPlay (${allGames.length} เกม) 🎮`}
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
-          ค้นหาและเลือกเกมที่ใช่สำหรับคุณและเพื่อนๆ ปรับฟิลเตอร์ตามจำนวนคนและเวลาได้ทันที
+          {category === 'canary'
+            ? 'เกมใหม่ในระหว่างการทดสอบ Staging / Canary ทดลองเล่นระบบใหม่และช่วยตรวจสอบความเสถียร'
+            : 'ค้นหาและเลือกเกมที่ใช่สำหรับคุณและเพื่อนๆ ปรับฟิลเตอร์ตามจำนวนคนและเวลาได้ทันที'}
         </p>
 
         {/* Search Input */}
@@ -205,6 +225,7 @@ export function Games() {
             { id: 'group', label: '👥 ปาร์ตี้' },
             { id: 'favorite', label: '⭐ รายการโปรด' },
             { id: 'recent', label: '🕘 เล่นล่าสุด' },
+            { id: 'canary', label: '🧪 พรีวิว (Canary)' },
           ].map((cat) => (
             <button
               key={cat.id}
@@ -215,6 +236,8 @@ export function Games() {
               className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer ${
                 category === cat.id
                   ? 'bg-indigo-600 text-white shadow-2xs'
+                  : cat.id === 'canary'
+                  ? 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200'
                   : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-100'
               }`}
             >
@@ -289,6 +312,7 @@ export function Games() {
             const meta = getExtendedMetadata(game.id);
             const isFav = favorites.includes(game.id);
             const ratingInfo = ratingService.getGameRatingSummary(game.id);
+            const isCanary = game.status === 'CANARY';
 
             return (
               <div
@@ -305,6 +329,11 @@ export function Games() {
                       <IconComponent className="w-6 h-6" />
                     </div>
                     <div className="flex items-center gap-1">
+                      {isCanary && (
+                        <span className="px-2 py-0.5 bg-amber-50 text-amber-700 rounded-full font-black text-[10px] border border-amber-200 mr-1">
+                          🧪 CANARY
+                        </span>
+                      )}
                       <button
                         onClick={(e) => {
                           e.stopPropagation();

@@ -16,6 +16,8 @@ export function Lobby() {
   const navigate = useNavigate();
   const room = useRoomStore((state) => state.room);
   const playerId = useRoomStore((state) => state.playerId);
+  const isRestoring = useRoomStore((state) => state.isRestoring);
+  const loading = useRoomStore((state) => state.loading);
   const isHost = useRoomStore((state) => state.isHost);
   const setReady = useRoomStore((state) => state.setReady);
   const startGame = useRoomStore((state) => state.startGame);
@@ -26,6 +28,8 @@ export function Lobby() {
   const [showGameSelector, setShowGameSelector] = useState(false);
 
   useEffect(() => {
+    if (isRestoring || loading) return;
+
     if (!room || !playerId) {
       if (roomId) {
         navigate(`/join?code=${roomId}`);
@@ -35,9 +39,18 @@ export function Lobby() {
     } else if (room.status === 'playing' || room.gamePhase === 'starting') {
       navigate(`/room/${room.roomCode}/game/${room.gameType}`);
     }
-  }, [room?.status, room?.gamePhase, navigate, room?.roomCode, playerId, roomId]);
+  }, [room?.status, room?.gamePhase, navigate, room?.roomCode, playerId, roomId, isRestoring, loading]);
 
-  if (!room || !playerId) return null;
+  if (isRestoring || loading || !room || !playerId) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] p-4 text-center">
+        <div className="w-12 h-12 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center mb-3 animate-pulse">
+          <Gamepad2 className="w-6 h-6" />
+        </div>
+        <p className="text-xs font-bold text-slate-500">กำลังเชื่อมต่อห้อง...</p>
+      </div>
+    );
+  }
 
   const currentPlayer = room.players[playerId];
   const allReady = (Object.values(room.players) as Player[])

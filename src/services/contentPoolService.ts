@@ -21,6 +21,14 @@ import {
   redFlagQuestions,
   compatibilityQuestions,
 } from '../games/questions';
+import {
+  brainRushPool,
+  fastestFingerPool,
+  whoIsLyingPool,
+  wrongAnswerWinsPool,
+  riddleMasterPool,
+  oddOneOutPool,
+} from '../games/content/priorityGameContent';
 import { customGameService } from './customGameService';
 
 export type ContentModelType =
@@ -154,6 +162,24 @@ export class ContentPoolService {
     }
 
     // 2. High-Capacity Master Pools
+    if (gameId === 'brain-rush') {
+      return brainRushPool;
+    }
+    if (gameId === 'fastest-finger') {
+      return fastestFingerPool;
+    }
+    if (gameId === 'who-is-lying') {
+      return whoIsLyingPool;
+    }
+    if (gameId === 'wrong-answer-wins') {
+      return wrongAnswerWinsPool;
+    }
+    if (gameId === 'riddle-master') {
+      return riddleMasterPool;
+    }
+    if (gameId === 'odd-one-out') {
+      return oddOneOutPool;
+    }
     if (gameId === 'thai-culture-quiz') {
       return thaiCultureQuestions.map((q) => ({
         id: q.id,

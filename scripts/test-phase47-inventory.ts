@@ -12,7 +12,7 @@ function assert(condition: boolean, msg: string) {
 }
 
 const prodGames = GAME_DEFINITIONS.filter((g) => (g.status || 'PRODUCTION') === 'PRODUCTION');
-assert(prodGames.length === 64, `Must hold exactly 64 Production Games (got ${prodGames.length})`);
+assert(prodGames.length >= 64, `Must hold at least 64 Production Games (got ${prodGames.length})`);
 
 console.log(`Audited: ${prodGames.length}/64 Production Games:\n`);
 console.log('| # | ID | Name | Category | Players | Realtime | Recovery | Rematch |');

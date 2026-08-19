@@ -33,12 +33,14 @@ export function GameSelectorModal({
 
   if (!isOpen) return null;
 
-  // Filter ONLY production games (64 games)
+  // Filter production vs canary games
   const productionGames = GAME_DEFINITIONS.filter(
     (g) => (g.status || 'PRODUCTION') === 'PRODUCTION'
   );
+  const canaryGames = GAME_DEFINITIONS.filter((g) => g.status === 'CANARY');
+  const basePool = activeCategory === 'canary' ? canaryGames : productionGames;
 
-  const filteredGames = productionGames.filter((game) => {
+  const filteredGames = basePool.filter((game) => {
     const matchesSearch =
       game.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       game.desc.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -46,6 +48,7 @@ export function GameSelectorModal({
 
     const matchesCategory =
       activeCategory === 'all' ||
+      activeCategory === 'canary' ||
       game.category === activeCategory ||
       (activeCategory === 'speed' && (game.archetype === 'speed' || game.tags.includes('Speed')));
 
@@ -124,6 +127,7 @@ export function GameSelectorModal({
                 { id: 'couple', label: '💕 กับแฟน' },
                 { id: 'friends', label: '😂 กับเพื่อน' },
                 { id: 'group', label: '👥 กลุ่มปาร์ตี้' },
+                { id: 'canary', label: '🧪 พรีวิว (4)' },
               ].map((tab) => (
                 <button
                   key={tab.id}

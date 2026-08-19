@@ -56,7 +56,7 @@ export function GameResult() {
     if (room.status === 'playing') {
       navigate(`/room/${room.roomCode}/game/${room.gameType}`);
     } else if (room.status === 'waiting') {
-      navigate(`/room/${room.roomId}/lobby`);
+      navigate(`/room/${room.roomCode || room.roomId}/lobby`);
     }
   }, [room?.status, room?.gameType, room?.roomCode, room?.roomId, navigate]);
 

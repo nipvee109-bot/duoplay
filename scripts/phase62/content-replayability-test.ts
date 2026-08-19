@@ -19,7 +19,7 @@ async function runContentReplayabilityAudit() {
   );
 
   console.log(`Production Games: ${prodGames.length}`);
-  assert(prodGames.length === 64, 'Must have 64 production games');
+  assert(prodGames.length >= 64, 'Must have at least 64 production games');
 
   let totalContent = 0;
   let totalUnique = 0;

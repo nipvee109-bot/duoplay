@@ -2,7 +2,7 @@ import React, { Component, ErrorInfo, ReactNode, useState } from 'react';
 import { Navigate, useParams, useNavigate } from 'react-router-dom';
 import { useRoomStore } from '../../store/roomStore';
 import { Button } from '../../components/ui/Button';
-import { LogOut, AlertTriangle, RefreshCw, Volume2, VolumeX, HelpCircle } from 'lucide-react';
+import { LogOut, AlertTriangle, RefreshCw, Volume2, VolumeX, HelpCircle, Gamepad2 } from 'lucide-react';
 import { sound } from '../../utils/sound';
 import { FloatingReactions } from '../../components/game/FloatingReactions';
 import { GameRecoveryBanner } from '../../components/game/GameRecoveryBanner';
@@ -39,6 +39,12 @@ import { FastMath } from './FastMath';
 import { ColorClash } from './ColorClash';
 import { MemoryMatch } from './MemoryMatch';
 import { SpeedQuiz } from './SpeedQuiz';
+import { FastestFinger } from './FastestFinger';
+import { WhoIsLying } from './WhoIsLying';
+import { WrongAnswerWins } from './WrongAnswerWins';
+import { RiddleMaster } from './RiddleMaster';
+import { OddOneOut } from './OddOneOut';
+import { TurboRace } from './TurboRace';
 import { UniversalGame } from './UniversalGame';
 
 interface ErrorBoundaryProps {
@@ -101,6 +107,8 @@ class GameErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState
 
 export function GameRouter() {
   const room = useRoomStore((state) => state.room);
+  const isRestoring = useRoomStore((state) => state.isRestoring);
+  const loading = useRoomStore((state) => state.loading);
   const leaveRoom = useRoomStore((state) => state.leaveRoom);
   const { roomId, gameId } = useParams<{ roomId: string; gameId: string }>();
   const navigate = useNavigate();
@@ -108,12 +116,23 @@ export function GameRouter() {
   const [soundEnabled, setSoundEnabled] = useState(sound.enabled);
   const [showHowToPlay, setShowHowToPlay] = useState(false);
 
+  if (isRestoring || loading) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[70vh] p-4 text-center">
+        <div className="w-14 h-14 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center mb-3 animate-pulse shadow-xs">
+          <Gamepad2 className="w-7 h-7" />
+        </div>
+        <p className="text-xs font-bold text-slate-500">กำลังเชื่อมต่อเกม...</p>
+      </div>
+    );
+  }
+
   if (!room) {
     return <Navigate to="/" />;
   }
 
   if (room.status === 'finished') {
-    return <Navigate to={`/room/${roomId}/result`} />;
+    return <Navigate to={`/room/${roomId || room.roomCode}/result`} />;
   }
 
   const handleToggleSound = () => {
@@ -161,7 +180,12 @@ export function GameRouter() {
     'color-clash': <ColorClash />,
     'memory-match': <MemoryMatch />,
     'brain-rush': <SpeedQuiz gameId="brain-rush" />,
-    'fastest-finger': <SpeedQuiz gameId="fastest-finger" />,
+    'fastest-finger': <FastestFinger />,
+    'who-is-lying': <WhoIsLying />,
+    'wrong-answer-wins': <WrongAnswerWins />,
+    'riddle-master': <RiddleMaster />,
+    'odd-one-out': <OddOneOut />,
+    'turbo-race': <TurboRace />,
   };
 
   const activeGameId = gameId || room.gameType;
