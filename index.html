@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    
+    <!-- Primary Meta Tags -->
+    <title>DuoPlay — เล่นเกมกับเพื่อนและคนที่คุณรัก 🎮</title>
+    <meta name="title" content="DuoPlay — เล่นเกมกับเพื่อนและคนที่คุณรัก 🎮" />
+    <meta name="description" content="รวมเกมปาร์ตี้ เกมคู่รัก และเกม Multiplayer กว่า 64+ เกม เล่นผ่านเบราว์เซอร์ได้ทันที ไม่ต้องโหลดแอป แค่สร้างห้องแล้วส่งลิงก์" />
+    <meta name="keywords" content="เกมคู่รัก, เกมปาร์ตี้, เกมเล่นกับเพื่อน, werewolf, draw and guess, multiplayer, party games, web game" />
+    <meta name="theme-color" content="#4f46e5" />
+    
+    <!-- PWA & Mobile Web App -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="DuoPlay" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://duoplay.app/" />
+    <meta property="og:title" content="DuoPlay — เล่นเกมกับเพื่อนและคนที่คุณรัก 🎮" />
+    <meta property="og:description" content="รวม 64+ เกมปาร์ตี้และเกมคู่รัก เล่น Multiplayer ได้ทันทีผ่านมือถือ" />
+    <meta property="og:image" content="/pwa-512x512.png" />
+
+    <!-- Twitter -->
+    <meta property="twitter:card" content="summary_large_image" />
+    <meta property="twitter:title" content="DuoPlay — เล่นเกมกับเพื่อนและคนที่คุณรัก 🎮" />
+    <meta property="twitter:description" content="รวม 64+ เกมปาร์ตี้และเกมคู่รัก เล่น Multiplayer ได้ทันทีผ่านมือถือ" />
+
+    <!-- Google Fonts Prompt -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-indigo-500 selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+
+    <!-- Register Service Worker for PWA -->
+    <script>
+      if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        });
+      }
+    </script>
+  </body>
+</html>

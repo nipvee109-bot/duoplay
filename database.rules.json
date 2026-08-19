@@ -1,0 +1,119 @@
+{
+  "rules": {
+    "rooms": {
+      "$roomId": {
+        ".read": true,
+        ".write": true,
+        ".validate": "newData.hasChildren(['roomId', 'roomCode', 'hostId', 'gameType', 'status'])",
+        "roomId": { ".validate": "newData.isString()" },
+        "roomCode": { ".validate": "newData.isString() && newData.val().length >= 4" },
+        "hostId": { ".validate": "newData.isString()" },
+        "gameType": { ".validate": "newData.isString()" },
+        "status": { ".validate": "newData.val() == 'waiting' || newData.val() == 'playing' || newData.val() == 'finished'" },
+        "currentRound": { ".validate": "newData.isNumber()" },
+        "maxRounds": { ".validate": "newData.isNumber()" },
+        "players": {
+          "$playerId": {
+            ".validate": "newData.hasChildren(['playerId', 'name'])",
+            "playerId": { ".validate": "newData.isString()" },
+            "name": { ".validate": "newData.isString() && newData.val().length <= 30" }
+          }
+        },
+        "scores": {
+          "$playerId": { ".validate": "newData.isNumber()" }
+        },
+        "answers": {
+          "$playerId": { ".validate": "newData.isString()" }
+        }
+      }
+    },
+    "roomCodes": {
+      "$roomCode": {
+        ".read": true,
+        ".write": true,
+        ".validate": "newData.isString()"
+      }
+    },
+    "reactions": {
+      "$roomId": {
+        ".read": true,
+        ".write": true
+      }
+    },
+    "challenges": {
+      "$challengeId": {
+        ".read": true,
+        ".write": true,
+        ".validate": "newData.hasChildren(['challengeId', 'gameId', 'creatorName', 'creatorScore', 'status'])",
+        "challengeId": { ".validate": "newData.isString() && newData.val().length <= 20" },
+        "gameId": { ".validate": "newData.isString()" },
+        "creatorName": { ".validate": "newData.isString() && newData.val().length <= 30" },
+        "creatorScore": { ".validate": "newData.isNumber()" },
+        "status": { ".validate": "newData.val() == 'pending' || newData.val() == 'completed' || newData.val() == 'expired'" }
+      }
+    },
+    "ratings": {
+      "$gameId": {
+        ".read": true,
+        "$playerKey": {
+          ".write": true,
+          ".validate": "newData.hasChildren(['rating', 'updatedAt']) && newData.child('rating').isNumber() && newData.child('rating').val() >= 1 && newData.child('rating').val() <= 5"
+        }
+      }
+    },
+    "presence": {
+      "$playerKey": {
+        ".read": true,
+        ".write": true,
+        ".validate": "newData.hasChildren(['playerId', 'name', 'status', 'lastSeen'])"
+      }
+    },
+    "publicRooms": {
+      ".read": true,
+      "$roomId": {
+        ".write": true,
+        ".validate": "newData.hasChildren(['roomId', 'roomCode', 'gameId', 'hostName'])"
+      }
+    },
+    "chats": {
+      "$roomId": {
+        ".read": true,
+        "$msgId": {
+          ".write": true,
+          ".validate": "newData.hasChildren(['id', 'roomId', 'senderName', 'text', 'timestamp']) && newData.child('text').isString() && newData.child('text').val().length <= 200"
+        }
+      }
+    },
+    "reports": {
+      ".read": false,
+      "$reportId": {
+        ".read": false,
+        ".write": true,
+        ".validate": "newData.hasChildren(['id', 'targetPlayerId', 'reason', 'timestamp'])"
+      }
+    },
+    "events": {
+      ".read": true,
+      ".write": false,
+      "$eventId": {
+        ".write": false
+      }
+    },
+    "moderation": {
+      ".read": false,
+      "$logId": {
+        ".read": false,
+        ".write": true,
+        ".validate": "newData.hasChildren(['id', 'targetPlayerName', 'action', 'reason'])"
+      }
+    },
+    "feedback": {
+      ".read": false,
+      "$feedbackId": {
+        ".read": false,
+        ".write": true,
+        ".validate": "newData.hasChildren(['id', 'category', 'message', 'timestamp']) && newData.child('message').isString() && newData.child('message').val().length <= 1000"
+      }
+    }
+  }
+}

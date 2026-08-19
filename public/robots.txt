@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Allow: /games
+Allow: /custom
+Allow: /create
+Allow: /join
+Disallow: /room/
+
+Sitemap: https://duoplay.app/sitemap.xml

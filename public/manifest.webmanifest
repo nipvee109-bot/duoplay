@@ -1,0 +1,24 @@
+{
+  "name": "DuoPlay — Party & Couple Games",
+  "short_name": "DuoPlay",
+  "description": "เล่นเกมปาร์ตี้และเกมคู่รักกับเพื่อนแบบ Multiplayer เรียลไทม์",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#4f46e5",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
