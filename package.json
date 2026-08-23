@@ -1,13 +1,14 @@
 {
   "name": "duoplay",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.0.0-rc.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
+    "release:verify": "tsc -b && vite build && npx tsx scripts/rc1-final-gate-audit.ts",
     "test": "npx -y tsx scripts/run-all-tests.ts",
     "test:games": "npx -y tsx scripts/test-games.ts",
     "test:multiplayer": "npx -y tsx scripts/test-multiplayer.ts",
@@ -38,17 +39,26 @@
     "test:rematch-transition": "npx -y tsx scripts/test-rematch-transition.ts",
     "test:firebase-failure-recovery": "npx -y tsx scripts/test-firebase-failure-recovery.ts",
     "test:transition-idempotency": "npx -y tsx scripts/test-transition-idempotency.ts",
+    "test:phase47-security": "npx -y tsx scripts/test-phase47-security.ts",
+    "test:phase70": "npx -y tsx scripts/phase70/run-phase70-security.ts",
+    "test:phase71": "npx -y tsx scripts/phase71/run-phase71-tests.ts",
+    "test:phase72": "npx -y tsx scripts/phase72/run-phase72-tests.ts",
+    "test:phase73": "npx -y tsx scripts/phase73/run-phase73-tests.ts",
     "test:phase33-security": "npx -y tsx scripts/test-phase33-security.ts",
     "test:phase33-abuse": "npx -y tsx scripts/test-phase33-abuse.ts",
     "test:phase33-lifecycle": "npx -y tsx scripts/test-phase33-lifecycle.ts",
     "test:phase33-performance": "npx -y tsx scripts/test-phase33-performance.ts",
-    "test:random-live": "npx -y tsx scripts/test-phase22-real-world-reliability.ts",
     "test:real-gameplay": "npx -y tsx scripts/test-phase19-real-gameplay.ts",
     "test:state-sync": "npx -y tsx scripts/test-phase19-real-gameplay.ts",
-    "test:recovery": "npx -y tsx scripts/test-phase19-real-gameplay.ts"
+    "test:recovery": "npx -y tsx scripts/test-phase19-real-gameplay.ts",
+    "test:regression:quick": "npx -y tsx scripts/regression-orchestrator.ts quick",
+    "test:regression": "npx -y tsx scripts/regression-orchestrator.ts standard",
+    "test:regression:full": "npx -y tsx scripts/regression-orchestrator.ts full",
+    "verify": "tsc -b && vite build && npx -y tsx scripts/regression-orchestrator.ts standard"
   },
   "dependencies": {
     "@types/qrcode": "^1.5.6",
+    "@types/three": "^0.185.4",
     "firebase": "^12.17.1",
     "framer-motion": "^13.1.0",
     "lucide-react": "^1.31.0",
@@ -57,6 +67,7 @@
     "react-dom": "^19.2.8",
     "react-hot-toast": "^2.6.0",
     "react-router-dom": "^7.18.2",
+    "three": "^0.185.1",
     "zustand": "^5.0.15"
   },
   "devDependencies": {

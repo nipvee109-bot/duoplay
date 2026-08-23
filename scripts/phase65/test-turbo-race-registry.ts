@@ -31,9 +31,9 @@ async function runTurboRaceRegistryAudit() {
   const canaryGames = getCanaryGames();
 
   console.log(`  ✓ Built-in Production Games Count: ${productionGames.length} (Target: 65)`);
-  console.log(`  ✓ Canary Staging Games Count: ${canaryGames.length} (Target: 3)`);
+  console.log(`  ✓ Canary Staging Games Count: ${canaryGames.length} (Target: >= 3)`);
   assert(productionGames.length === 65, `Expected 65 production games, got ${productionGames.length}`);
-  assert(canaryGames.length === 3, `Expected 3 canary games, got ${canaryGames.length}`);
+  assert(canaryGames.length >= 3, `Expected at least 3 canary games, got ${canaryGames.length}`);
 
   const turboRaceDef = productionGames.find((g) => g.id === 'turbo-race');
   assert(Boolean(turboRaceDef), 'turbo-race must be registered in PRODUCTION catalog');

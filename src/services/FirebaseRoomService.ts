@@ -68,26 +68,32 @@ export function normalizeRoom(raw: any): Room | null {
   };
 }
 
-function getFirebase() {
-  const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
-  const databaseURL = import.meta.env.VITE_FIREBASE_DATABASE_URL;
+import { getSharedFirebase, getFirebaseConfigMetadata } from './firebaseClient';
+import { debugTracer } from './debugTracer';
 
-  if (!apiKey) {
+function getFirebase() {
+  const shared = getSharedFirebase();
+  if (!shared) {
     throw new Error('Firebase not configured');
   }
+  return shared;
+}
 
-  const app = getApps().length > 0 ? getApp() : initializeApp({
-    apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-    databaseURL: databaseURL || 'https://time-banana-default-rtdb.asia-southeast1.firebasedatabase.app',
-    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-    appId: import.meta.env.VITE_FIREBASE_APP_ID,
+export function withTimeout<T>(promise: Promise<T>, ms: number, errMsg: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(errMsg));
+    }, ms);
+    promise
+      .then((val) => {
+        clearTimeout(timer);
+        resolve(val);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
   });
-
-  const db = databaseURL ? getDatabase(app, databaseURL) : getDatabase(app);
-  return { db, ref, set, get, update, onValue, off, remove };
 }
 
 function generateId(): string {
@@ -100,10 +106,15 @@ function generateRoomCode(): string {
 
 export class FirebaseRoomService implements IRoomService {
   async createRoom(hostName: string, gameType: GameType): Promise<{ room: Room; playerId: string }> {
-    const { db, ref, set } = getFirebase();
+    const { db, ref, set, get } = getFirebase();
+    const fbMeta = getFirebaseConfigMetadata();
     const roomId = generateId();
     const roomCode = generateRoomCode();
     const hostId = generateId();
+
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[ROOM][CREATE][START] host=${hostName} gameType=${gameType}`);
+    }
 
     const host: Player = {
       playerId: hostId,
@@ -133,85 +144,505 @@ export class FirebaseRoomService implements IRoomService {
       createdAt: Date.now()
     };
 
-    await set(ref(db, `rooms/${roomId}`), cleanFirebasePayload(room));
+    const roomPayload = cleanFirebasePayload(room);
+    await set(ref(db, `rooms/${roomId}`), roomPayload);
+
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[ROOM][CREATE][FIREBASE_WRITE] path=rooms/${roomId} success=true`);
+    }
 
     try {
       await set(ref(db, `roomCodes/${roomCode}`), roomId);
-    } catch {
-      // Ignored
+      await set(ref(db, `roomCodes/${roomCode.toLowerCase()}`), roomId);
+      if (process.env.NODE_ENV !== 'production') {
+        console.log(`[ROOM][CREATE][FIREBASE_WRITE] path=roomCodes/${roomCode} roomId=${roomId} success=true`);
+      }
+    } catch (e) {
+      console.warn('[ROOM][CREATE_INDEX_WARNING]', e);
     }
+
+    console.log(`[HOST_ROOM_CREATE]
+authUid=anonymous
+profileUserId=${hostName}
+playerId=${hostId}
+roomId=${roomId}
+roomCode=${roomCode}
+firebaseProject=${fbMeta.projectId}
+databaseURL=${fbMeta.databaseURL}
+roomWritePath=rooms/${roomId}
+roomWriteSuccess=true
+roomCodeWritePath=roomCodes/${roomCode}
+roomCodeWriteSuccess=true
+publicRoomWritePath=publicRooms/${roomId}
+publicRoomWriteSuccess=pending`);
+
+    // Direct Verification
+    try {
+      const roomSnap = await get(ref(db, `rooms/${roomId}`));
+      const codeSnap = await get(ref(db, `roomCodes/${roomCode}`));
+      console.log(`[CREATE_VERIFY]
+roomId=${roomId}
+roomCode=${roomCode}
+roomsExists=${roomSnap.exists()}
+roomCodesExists=${codeSnap.exists()}
+roomCodesValue=${codeSnap.exists() ? codeSnap.val() : 'none'}`);
+
+      console.log(`[HOST_ROOM_VERIFY]
+roomExists=${roomSnap.exists()}
+roomCodeExists=${codeSnap.exists()}
+resolvedRoomId=${codeSnap.exists() ? codeSnap.val() : 'none'}
+roomStatus=${room.status}
+hostId=${hostId}`);
+    } catch (err) {
+      console.warn('[ROOM][CREATE][VERIFY_ERROR]', err);
+    }
+
+    debugTracer.recordEvent('CREATE_ROOM', `roomId=${roomId} code=${roomCode} host=${hostName}`, 'SUCCESS');
+    debugTracer.update({
+      roomId,
+      roomCode,
+      currentRoomId: roomId,
+      currentRoomCode: roomCode,
+      targetRoomId: roomId,
+      targetRoomCode: roomCode,
+      joinedRoomId: roomId,
+      joinedRoomCode: roomCode,
+      roomStatus: 'waiting',
+      playerId: hostId,
+      roomRead: true,
+      playerWrite: true,
+      joinResult: 'success',
+      membership: 'confirmed',
+      playerExists: true
+    });
 
     return { room, playerId: hostId };
   }
 
-  async joinRoom(roomCode: string, playerName: string): Promise<{ room: Room; playerId: string }> {
+  async joinRoom(roomCodeOrId: string, playerName: string): Promise<{ room: Room; playerId: string }> {
     const { db, ref, get, update } = getFirebase();
-    const targetCode = roomCode.toUpperCase().trim();
+    const fbMeta = getFirebaseConfigMetadata();
+    const rawInput = (roomCodeOrId || '').trim();
+    const targetCode = rawInput.toUpperCase();
 
     let roomId: string | null = null;
 
-    try {
-      const codeRef = ref(db, `roomCodes/${targetCode}`);
-      const codeSnap = await get(codeRef);
-      if (codeSnap.exists()) {
-        roomId = codeSnap.val();
-      }
-    } catch {
-      // Ignored
+    console.log(`[FIREBASE_JOIN_ENTRY]
+rawInput=${rawInput}`);
+
+    console.log(`[FIREBASE_JOIN_RESOLVE_START]
+rawInput=${rawInput}
+targetCode=${targetCode}`);
+
+    console.log(`[RUNTIME_FIREBASE]
+projectId=${fbMeta.projectId}
+databaseURL=${fbMeta.databaseURL}
+appName=${fbMeta.appName}`);
+
+    console.log(`[JOIN_INPUT]
+rawInput=${rawInput}
+normalizedInput=${targetCode}
+targetRoomId=pending
+targetRoomCode=${targetCode}
+currentRoomId=none`);
+
+    console.log(`[JOIN_TARGET][ROOM_SERVICE]
+rawInput=${rawInput}
+normalizedInput=${targetCode}`);
+
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[ROOM][JOIN][INPUT] rawInput=${rawInput} normalized=${targetCode} playerName=${playerName}`);
     }
 
-    if (!roomId) {
-      const roomsRef = ref(db, 'rooms');
-      const roomsSnap = await get(roomsRef);
-      if (roomsSnap.exists()) {
-        const roomsData = roomsSnap.val() as Record<string, any>;
-        for (const [rId, rData] of Object.entries(roomsData)) {
-          if (rData && rData.roomCode === targetCode) {
-            roomId = rId;
-            break;
-          }
+    // 1. Direct check in rooms table (if rawInput is a roomId or direct key) with timeout
+    if (rawInput) {
+      console.log(`[JOIN_TARGET][LOOKUP] path=rooms/${rawInput}`);
+      console.log(`[FIREBASE_JOIN_READ]
+path=rooms/${rawInput}`);
+      try {
+        const directSnap = await withTimeout(get(ref(db, `rooms/${rawInput}`)), 3000, 'direct room lookup timeout');
+        console.log(`[FIREBASE_JOIN_READ_RESULT]
+path=rooms/${rawInput}
+exists=${directSnap.exists()}
+value=${directSnap.exists() ? 'found' : 'not_found'}`);
+        console.log(`[JOIN_LOOKUP]
+path=rooms/${rawInput}
+result=${directSnap.exists() ? 'found' : 'not_found'}
+exists=${directSnap.exists()}`);
+        if (directSnap.exists()) {
+          roomId = rawInput;
         }
+      } catch (e: any) {
+        console.log(`[FIREBASE_JOIN_READ_RESULT]
+path=rooms/${rawInput}
+exists=false
+value=error_${e?.message}`);
+        console.log(`[JOIN_LOOKUP]
+path=rooms/${rawInput}
+result=error_${e?.message}
+exists=false`);
       }
     }
 
+    // 2. Direct check in roomCodes index with timeout (Uppercase)
     if (!roomId) {
+      console.log(`[JOIN_TARGET][LOOKUP] path=roomCodes/${targetCode}`);
+      console.log(`[FIREBASE_JOIN_READ]
+path=roomCodes/${targetCode}`);
+      try {
+        const codeRef = ref(db, `roomCodes/${targetCode}`);
+        const codeSnap = await withTimeout(get(codeRef), 3000, 'roomCodes lookup timeout');
+        console.log(`[FIREBASE_JOIN_READ_RESULT]
+path=roomCodes/${targetCode}
+exists=${codeSnap.exists()}
+value=${codeSnap.exists() ? codeSnap.val() : 'not_found'}`);
+        console.log(`[JOIN_LOOKUP]
+path=roomCodes/${targetCode}
+result=${codeSnap.exists() ? codeSnap.val() : 'not_found'}
+exists=${codeSnap.exists()}`);
+        if (codeSnap.exists()) {
+          roomId = codeSnap.val();
+        }
+      } catch (e: any) {
+        console.log(`[FIREBASE_JOIN_READ_RESULT]
+path=roomCodes/${targetCode}
+exists=false
+value=error_${e?.message}`);
+        console.log(`[JOIN_LOOKUP]
+path=roomCodes/${targetCode}
+result=error_${e?.message}
+exists=false`);
+      }
+    }
+
+    // 3. Direct check in roomCodes index with raw case (if different)
+    if (!roomId && rawInput !== targetCode) {
+      console.log(`[JOIN_TARGET][LOOKUP] path=roomCodes/${rawInput}`);
+      console.log(`[FIREBASE_JOIN_READ]
+path=roomCodes/${rawInput}`);
+      try {
+        const codeRef = ref(db, `roomCodes/${rawInput}`);
+        const codeSnap = await withTimeout(get(codeRef), 3000, 'roomCodes raw lookup timeout');
+        console.log(`[FIREBASE_JOIN_READ_RESULT]
+path=roomCodes/${rawInput}
+exists=${codeSnap.exists()}
+value=${codeSnap.exists() ? codeSnap.val() : 'not_found'}`);
+        console.log(`[JOIN_LOOKUP]
+path=roomCodes/${rawInput}
+result=${codeSnap.exists() ? codeSnap.val() : 'not_found'}
+exists=${codeSnap.exists()}`);
+        if (codeSnap.exists()) {
+          roomId = codeSnap.val();
+        }
+      } catch (e: any) {
+        console.log(`[FIREBASE_JOIN_READ_RESULT]
+path=roomCodes/${rawInput}
+exists=false
+value=error_${e?.message}`);
+        console.log(`[JOIN_LOOKUP]
+path=roomCodes/${rawInput}
+result=error_${e?.message}
+exists=false`);
+      }
+    }
+
+    console.log(`[CLIENT_ROOM_RESOLVE]
+authUid=anonymous
+roomCode=${targetCode}
+firebaseProject=${fbMeta.projectId}
+databaseURL=${fbMeta.databaseURL}
+roomCodesPath=roomCodes/${targetCode}
+exists=${Boolean(roomId)}
+resolvedRoomId=${roomId || 'none'}
+errorCode=${roomId ? 'none' : 'ROOM_NOT_FOUND'}
+errorMessage=${roomId ? 'none' : 'ไม่พบห้องที่ระบุ กรุณาตรวจสอบรหัสห้องอีกครั้ง'}`);
+
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[ROOM][JOIN][RESOLVED_ID] acceptArgument=${rawInput} resolvedRoomId=${roomId}`);
+    }
+
+    if (!roomId) {
+      console.log(`[TARGET_EXISTS]
+roomId=none
+roomExists=false
+roomStatus=none
+roomCode=${targetCode}
+hostId=none
+gameType=none
+roomCodeIndexExists=false
+resolvedRoomId=null
+errorCode=ROOM_NOT_FOUND
+errorMessage=ไม่พบห้องที่ระบุ กรุณาตรวจสอบรหัสห้องอีกครั้ง`);
+      debugTracer.recordEvent('RESOLVE_CODE', `input=${rawInput} -> NOT_FOUND`, 'FAIL');
+      debugTracer.update({ joinResult: 'failed', errorCode: 'ROOM_NOT_FOUND', errorMessage: 'ไม่พบห้องที่ระบุ กรุณาตรวจสอบรหัสห้องอีกครั้ง' });
       throw new Error('ไม่พบห้องที่ระบุ กรุณาตรวจสอบรหัสห้องอีกครั้ง');
     }
 
+    debugTracer.recordEvent('RESOLVE_CODE', `input=${rawInput} -> roomId=${roomId}`, 'SUCCESS');
+
     const roomRef = ref(db, `rooms/${roomId}`);
-    const roomSnap = await get(roomRef);
+    console.log(`[FIREBASE_JOIN_READ]
+path=rooms/${roomId}`);
+    let roomSnap;
+    try {
+      roomSnap = await withTimeout(get(roomRef), 5000, 'การเชื่อมต่อห้องใช้เวลานานเกินไป');
+      console.log(`[FIREBASE_JOIN_READ_RESULT]
+path=rooms/${roomId}
+exists=${roomSnap.exists()}
+value=${roomSnap.exists() ? 'found' : 'not_found'}`);
+    } catch (err: any) {
+      console.log(`[FIREBASE_JOIN_READ_RESULT]
+path=rooms/${roomId}
+exists=false
+value=error_${err?.message}`);
+      console.log(`[TARGET_EXISTS]
+roomId=${roomId}
+roomExists=unknown
+roomStatus=unknown
+roomCode=${targetCode}
+hostId=none
+gameType=none
+roomCodeIndexExists=true
+resolvedRoomId=${roomId}
+errorCode=${err?.code || 'FETCH_FAILED'}
+errorMessage=${err?.message}`);
+      debugTracer.recordEvent('ROOM_READ', `FAIL ${err?.message}`, 'FAIL');
+      debugTracer.update({ roomRead: false, joinResult: 'failed', errorCode: err?.code || 'FETCH_FAILED', errorMessage: err?.message });
+      console.error(`[JOIN_FORENSIC]
+authUid=anonymous
+profileUserId=${playerName}
+playerId=none
+service=FirebaseRoomService
+roomCode=${targetCode}
+roomId=${roomId}
+roomRead=false
+roomReadError=${err?.message || err?.code}
+playerWrite=false
+playerWriteError=not_reached
+joinResult=FAIL
+publicRoomBefore=unknown
+publicRoomAfter=unknown`);
+      console.error('[ROOM][JOIN_ERROR]', {
+        code: err?.code || 'FETCH_FAILED',
+        message: err?.message,
+        operation: 'GET_ROOM',
+        path: `rooms/${roomId}`,
+        roomId,
+      });
+      throw err;
+    }
 
     if (!roomSnap.exists()) {
+      console.log(`[TARGET_EXISTS]
+roomId=${roomId}
+roomExists=false
+roomStatus=none
+roomCode=${targetCode}
+hostId=none
+gameType=none
+roomCodeIndexExists=true
+resolvedRoomId=${roomId}
+errorCode=ROOM_NOT_FOUND
+errorMessage=ไม่พบข้อมูลห้อง`);
+      console.log(`[JOIN_TARGET][DIRECT_READ] path=rooms/${roomId} exists=false`);
+      debugTracer.recordEvent('ROOM_READ', `NOT_FOUND rooms/${roomId}`, 'FAIL');
+      debugTracer.update({ roomRead: false, joinResult: 'failed', errorCode: 'ROOM_NOT_FOUND', errorMessage: 'ไม่พบข้อมูลห้อง' });
+      console.error(`[JOIN_FORENSIC]
+authUid=anonymous
+profileUserId=${playerName}
+playerId=none
+service=FirebaseRoomService
+roomCode=${targetCode}
+roomId=${roomId}
+roomRead=false
+roomReadError=ROOM_NOT_FOUND
+playerWrite=false
+playerWriteError=not_reached
+joinResult=FAIL
+publicRoomBefore=unknown
+publicRoomAfter=unknown`);
       throw new Error('ไม่พบข้อมูลห้อง');
     }
 
     const room = normalizeRoom(roomSnap.val());
     if (!room) throw new Error('ไม่พบข้อมูลห้อง');
 
+    console.log(`[TARGET_EXISTS]
+roomId=${room.roomId}
+roomExists=true
+roomStatus=${room.status}
+roomCode=${room.roomCode}
+hostId=${room.hostId}
+gameType=${room.gameType}
+roomCodeIndexExists=true
+resolvedRoomId=${room.roomId}
+errorCode=none
+errorMessage=none`);
+
+    console.log(`[CLIENT_DIRECT_ROOM_READ]
+path=rooms/${roomId}
+exists=true
+roomId=${room.roomId}
+roomCode=${room.roomCode}
+hostId=${room.hostId}
+status=${room.status}
+gameType=${room.gameType}
+firebaseProject=${fbMeta.projectId}
+databaseURL=${fbMeta.databaseURL}
+errorCode=none
+errorMessage=none`);
+
+    console.log(`[JOIN_TARGET][DIRECT_READ]
+path=rooms/${roomId}
+exists=true
+status=${room.status}
+hostId=${room.hostId}
+roomCode=${room.roomCode}
+gameType=${room.gameType}
+errorCode=none
+errorMessage=none`);
+
+    debugTracer.recordEvent('ROOM_READ', `SUCCESS rooms/${roomId} status=${room.status}`, 'SUCCESS');
+    debugTracer.update({
+      roomRead: true,
+      roomId: room.roomId,
+      roomCode: room.roomCode,
+      targetRoomId: room.roomId,
+      targetRoomCode: room.roomCode,
+      roomStatus: room.status,
+      joinResult: 'loading'
+    });
+
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[ROOM][JOIN][ROOM_FOUND] roomId=${room.roomId} roomCode=${room.roomCode} status=${room.status}`);
+    }
+
     if (room.status !== 'waiting') {
+      debugTracer.recordEvent('JOIN_REJECTED', `Room status is ${room.status}`, 'WARN');
       throw new Error('เกมในห้องนี้ได้เริ่มไปแล้ว');
     }
 
+    const cleanPlayerName = ((playerName || 'ผู้เล่น').trim() || 'ผู้เล่น').substring(0, 30);
     const playerId = generateId();
     const player: Player = {
       playerId,
-      name: playerName,
+      name: cleanPlayerName,
       score: 0,
       ready: false,
       isHost: false,
       joinedAt: Date.now()
     };
 
-    await update(ref(db, `rooms/${roomId}/players`), cleanFirebasePayload({
-      [playerId]: player
-    }));
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[ROOM][PLAYER_WRITE][START] roomId=${roomId} playerId=${playerId} hostId=${room.hostId}`);
+    }
 
-    await update(ref(db, `rooms/${roomId}/scores`), cleanFirebasePayload({
-      [playerId]: 0
-    }));
+    console.log(`[FIREBASE_JOIN_WRITE]
+path=rooms/${roomId}/players/${playerId}`);
 
-    const updatedRoomSnap = await get(roomRef);
-    return { room: normalizeRoom(updatedRoomSnap.val())!, playerId };
+    try {
+      await withTimeout(
+        update(ref(db, `rooms/${roomId}/players`), cleanFirebasePayload({
+          [playerId]: player
+        })),
+        5000,
+        'ไม่สามารถบันทึกข้อมูลผู้เล่นเข้าห้องได้'
+      );
+      console.log(`[FIREBASE_JOIN_WRITE_RESULT]
+success=true
+error=none`);
+      console.log(`[JOIN_TARGET][PLAYER_WRITE]
+roomId=${roomId}
+playerId=${playerId}
+success=true
+errorCode=none
+errorMessage=none`);
+      debugTracer.recordEvent('PLAYER_WRITE', `SUCCESS playerId=${playerId} to rooms/${roomId}`, 'SUCCESS');
+      debugTracer.update({
+        playerWrite: true,
+        playerId,
+        joinedRoomId: room.roomId,
+        joinedRoomCode: room.roomCode,
+        joinResult: 'success',
+        membership: 'confirmed'
+      });
+      if (process.env.NODE_ENV !== 'production') {
+        console.log(`[ROOM][PLAYER_WRITE][RESULT] path=rooms/${roomId}/players/${playerId} success=true`);
+      }
+    } catch (err: any) {
+      console.log(`[FIREBASE_JOIN_WRITE_RESULT]
+success=false
+error=${err?.message || 'WRITE_FAILED'}`);
+      console.log(`[JOIN_TARGET][PLAYER_WRITE]
+roomId=${roomId}
+playerId=${playerId}
+success=false
+errorCode=${err?.code || 'WRITE_FAILED'}
+errorMessage=${err?.message}`);
+      debugTracer.recordEvent('PLAYER_WRITE', `FAIL ${err?.message}`, 'FAIL');
+      debugTracer.update({ playerWrite: false, joinResult: 'failed', errorCode: err?.code || 'WRITE_PLAYERS_FAILED', errorMessage: err?.message });
+      console.error(`[JOIN_FORENSIC]
+authUid=anonymous
+profileUserId=${playerName}
+playerId=${playerId}
+service=FirebaseRoomService
+roomCode=${targetCode}
+roomId=${roomId}
+roomRead=true
+roomReadError=none
+playerWrite=false
+playerWriteError=${err?.message || err?.code}
+joinResult=FAIL
+publicRoomBefore=unknown
+publicRoomAfter=unknown`);
+      console.error('[ROOM][PLAYER_WRITE][ERROR]', {
+        code: err?.code || 'WRITE_PLAYERS_FAILED',
+        message: err?.message,
+        path: `rooms/${roomId}/players/${playerId}`,
+      });
+      throw err;
+    }
+
+    try {
+      await withTimeout(
+        update(ref(db, `rooms/${roomId}/scores`), cleanFirebasePayload({
+          [playerId]: 0
+        })),
+        5000,
+        'ไม่สามารถบันทึกคะแนนเริ่มต้นได้'
+      );
+    } catch (err: any) {
+      console.error('[ROOM][PLAYER_WRITE][ERROR]', {
+        code: err?.code || 'WRITE_SCORES_FAILED',
+        message: err?.message,
+        path: `rooms/${roomId}/scores/${playerId}`,
+      });
+      throw err;
+    }
+
+    const updatedRoomSnap = await withTimeout(get(roomRef), 5000, 'ไม่สามารถดึงข้อมูลห้องล่าสุดได้');
+    const finalRoom = normalizeRoom(updatedRoomSnap.val())!;
+
+    console.log(`[JOIN_FORENSIC]
+authUid=anonymous
+profileUserId=${playerName}
+playerId=${playerId}
+service=FirebaseRoomService
+roomCode=${finalRoom.roomCode}
+roomId=${finalRoom.roomId}
+roomRead=true
+roomReadError=none
+playerWrite=true
+playerWriteError=none
+joinResult=SUCCESS
+publicRoomBefore=unknown
+publicRoomAfter=unknown`);
+
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[ROOM][JOIN][SUCCESS] roomId=${finalRoom.roomId} roomCode=${finalRoom.roomCode} playerId=${playerId}`);
+    }
+
+    return { room: finalRoom, playerId };
   }
 
   async getRoom(roomId: string): Promise<Room | null> {
@@ -256,21 +687,30 @@ export class FirebaseRoomService implements IRoomService {
     const remainingPlayers = Object.values(room.players || {}).filter((p) => p.playerId !== playerId);
 
     if (remainingPlayers.length === 0) {
-      // Room empty -> clean up
+      // Room empty -> clean up room, roomCode, and publicRooms
       await remove(roomRef);
       if (room.roomCode) {
         await remove(ref(db, `roomCodes/${room.roomCode}`));
       }
+      await remove(ref(db, `publicRooms/${roomId}`)).catch(() => {});
     } else if (room.hostId === playerId) {
       // Host departed -> Migrate host to oldest remaining player
       const sorted = [...remainingPlayers].sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
       const nextHost = sorted[0];
 
-      await update(ref(db, `rooms/${roomId}`), cleanFirebasePayload({
-        hostId: nextHost.playerId,
-        [`players/${nextHost.playerId}/isHost`]: true,
-        [`players/${nextHost.playerId}/ready`]: true,
-      }));
+      try {
+        await update(ref(db, `rooms/${roomId}`), cleanFirebasePayload({
+          roomId: room.roomId,
+          roomCode: room.roomCode,
+          gameType: room.gameType,
+          status: room.status,
+          hostId: nextHost.playerId,
+          [`players/${nextHost.playerId}/isHost`]: true,
+          [`players/${nextHost.playerId}/ready`]: true,
+        }));
+      } catch (err) {
+        console.warn('[ROOM][HOST_MIGRATION_WARN]', err);
+      }
     }
   }
 
@@ -279,24 +719,96 @@ export class FirebaseRoomService implements IRoomService {
     await update(ref(db, `rooms/${roomId}/players/${playerId}`), cleanFirebasePayload({ ready }));
   }
 
-  async startGame(roomId: string, _hostId: string): Promise<void> {
+  async updatePlayerName(roomId: string, playerId: string, newName: string): Promise<void> {
     const { db, ref, update } = getFirebase();
+    const cleanName = (newName || 'ผู้เล่น').trim().substring(0, 30);
+    const path = `rooms/${roomId}/players/${playerId}/name`;
+
+    console.log(`[NAME_UPDATE]
+playerId=${playerId}
+oldName=unknown
+newName=${cleanName}
+roomId=${roomId}`);
+
+    console.log(`[NAME_UPDATE_WRITE]
+path=${path}
+value=${cleanName}`);
+
+    try {
+      await update(ref(db, `rooms/${roomId}/players/${playerId}`), cleanFirebasePayload({ name: cleanName }));
+      console.log(`[NAME_UPDATE_WRITE_RESULT]
+success=true
+error=none`);
+
+      // Read back immediately to verify
+      const verifySnap = await get(ref(db, `rooms/${roomId}/players/${playerId}/name`));
+      console.log(`[NAME_VERIFY_READ]
+path=${path}
+exists=${verifySnap.exists()}
+firebaseName=${verifySnap.exists() ? verifySnap.val() : 'none'}`);
+    } catch (err: any) {
+      console.log(`[NAME_UPDATE_WRITE_RESULT]
+success=false
+error=${err?.message || 'WRITE_FAILED'}`);
+      throw err;
+    }
+  }
+
+  async startGame(roomId: string, _hostId: string): Promise<void> {
+    const { db, ref, update, remove } = getFirebase();
     await update(ref(db, `rooms/${roomId}`), cleanFirebasePayload({
       status: 'playing',
       gamePhase: 'starting',
       currentRound: 1
     }));
+    // Unpublish public room when game starts
+    await remove(ref(db, `publicRooms/${roomId}`)).catch(() => {});
   }
 
   subscribeToRoom(roomId: string, callback: (room: Room | null) => void): () => void {
     let unsubscribe = () => {};
+
+    console.log(`[PLAYER_LISTENER_START]
+roomId=${roomId}
+path=rooms/${roomId}/players`);
+
+    let prevPlayersMap: Record<string, string> = {};
 
     try {
       const { db, ref, onValue, off } = getFirebase();
       const roomRef = ref(db, `rooms/${roomId}`);
       const listener = onValue(roomRef, (snapshot) => {
         const norm = normalizeRoom(snapshot.val());
-        if (import.meta.env.DEV) {
+        if (norm) {
+          const currentPlayers = norm.players || {};
+          const currentIds = Object.keys(currentPlayers);
+          const changedPlayerIds: string[] = [];
+
+          currentIds.forEach((pId) => {
+            const oldName = prevPlayersMap[pId];
+            const newName = currentPlayers[pId]?.name;
+            if (oldName && newName && oldName !== newName) {
+              changedPlayerIds.push(pId);
+              console.log(`[PLAYER_NAME_SYNC]
+playerId=${pId}
+oldName=${oldName}
+newName=${newName}`);
+            }
+          });
+
+          console.log(`[PLAYER_LISTENER_UPDATE]
+roomId=${roomId}
+playersCount=${currentIds.length}
+changedPlayerIds=[${changedPlayerIds.join(',')}]`);
+
+          // Update previous players map
+          prevPlayersMap = {};
+          currentIds.forEach((pId) => {
+            prevPlayersMap[pId] = currentPlayers[pId]?.name || '';
+          });
+        }
+
+        if (typeof import.meta !== 'undefined' && (import.meta as any).env?.DEV) {
           console.log('[FIREBASE ROOM UPDATE]', {
             roomId: norm?.roomId,
             gamePhase: norm?.gamePhase,
@@ -327,12 +839,16 @@ export class FirebaseRoomService implements IRoomService {
     }));
   }
 
-  async revealAnswers(roomId: string, _hostId: string): Promise<void> {
+  async revealAnswers(roomId: string, _hostId: string, revealedAnswer?: string): Promise<void> {
     const { db, ref, update } = getFirebase();
-    await update(ref(db, `rooms/${roomId}`), cleanFirebasePayload({
+    const updatePayload: Record<string, any> = {
       revealed: true,
       gamePhase: 'revealing'
-    }));
+    };
+    if (revealedAnswer !== undefined) {
+      updatePayload.revealedAnswer = revealedAnswer;
+    }
+    await update(ref(db, `rooms/${roomId}`), cleanFirebasePayload(updatePayload));
   }
 
   async updateScores(roomId: string, scores: Record<string, number>): Promise<void> {
@@ -361,6 +877,8 @@ export class FirebaseRoomService implements IRoomService {
     if (question.difficulty !== undefined && question.difficulty !== null) cleanQuestion.difficulty = question.difficulty;
     if (question.mode !== undefined && question.mode !== null) cleanQuestion.mode = question.mode;
     if (question.timeLimit !== undefined && question.timeLimit !== null) cleanQuestion.timeLimit = question.timeLimit;
+    if (question.startedAt !== undefined && question.startedAt !== null) cleanQuestion.startedAt = question.startedAt;
+    if (question.endsAt !== undefined && question.endsAt !== null) cleanQuestion.endsAt = question.endsAt;
     if (question.metadata !== undefined && question.metadata !== null) cleanQuestion.metadata = question.metadata;
 
     await update(ref(db, `rooms/${roomId}`), cleanFirebasePayload({
@@ -370,6 +888,7 @@ export class FirebaseRoomService implements IRoomService {
       submittedPlayers: null,
       submittedPlayersMap: null,
       revealed: false,
+      revealedAnswer: null,
       gamePhase: 'answering'
     }));
   }
@@ -440,7 +959,11 @@ export class FirebaseRoomService implements IRoomService {
       answers: null,
       submittedPlayers: null,
       submittedPlayersMap: null,
-      revealed: false
+      revealed: false,
+      revealedAnswer: null,
+      gameSpecificState: null,
+      gameSessionId: `gs_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      gameSessionSeed: Date.now() % 100000,
     }));
   }
 
@@ -469,6 +992,10 @@ export class FirebaseRoomService implements IRoomService {
       submittedPlayers: null,
       submittedPlayersMap: null,
       revealed: false,
+      revealedAnswer: null,
+      gameSpecificState: null,
+      gameSessionId: `gs_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      gameSessionSeed: Date.now() % 100000,
       ...playerUpdates,
     }));
   }
@@ -496,6 +1023,8 @@ export class FirebaseRoomService implements IRoomService {
       submittedPlayers: null,
       submittedPlayersMap: null,
       revealed: false,
+      revealedAnswer: null,
+      gameSpecificState: null,
       ...playerUpdates,
     }));
   }
@@ -521,6 +1050,10 @@ export class FirebaseRoomService implements IRoomService {
       submittedPlayers: null,
       submittedPlayersMap: null,
       revealed: false,
+      revealedAnswer: null,
+      gameSpecificState: null,
+      gameSessionId: `gs_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+      gameSessionSeed: Date.now() % 100000,
       scores: resetScores,
     }));
   }

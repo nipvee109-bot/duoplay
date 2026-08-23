@@ -6,11 +6,14 @@ import { ProfileModal } from '../profile/ProfileModal';
 import { sound } from '../../utils/sound';
 
 import { friendService } from '../../services/friendService';
+import { inviteService } from '../../services/inviteService';
 
 export function BottomNav() {
   const location = useLocation();
   const [profile, setProfile] = useState<GuestProfile>(() => profileService.getProfile());
-  const [friendRequestsCount, setFriendRequestsCount] = useState(() => friendService.getFriendRequests().length);
+  const [friendRequestsCount, setFriendRequestsCount] = useState(
+    () => friendService.getFriendRequests().length + inviteService.getIncomingInvites().length
+  );
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
   useEffect(() => {
@@ -18,15 +21,19 @@ export function BottomNav() {
       setProfile(profileService.getProfile());
     };
     const handleRequestsUpdate = () => {
-      setFriendRequestsCount(friendService.getFriendRequests().length);
+      setFriendRequestsCount(
+        friendService.getFriendRequests().length + inviteService.getIncomingInvites().length
+      );
     };
 
     window.addEventListener('duoplay_profile_updated', handleProfileUpdate);
     window.addEventListener('duoplay_notifications_updated', handleRequestsUpdate);
+    window.addEventListener('duoplay_invites_updated', handleRequestsUpdate);
 
     return () => {
       window.removeEventListener('duoplay_profile_updated', handleProfileUpdate);
       window.removeEventListener('duoplay_notifications_updated', handleRequestsUpdate);
+      window.removeEventListener('duoplay_invites_updated', handleRequestsUpdate);
     };
   }, []);
 
@@ -40,7 +47,6 @@ export function BottomNav() {
     { to: '/games', icon: Gamepad2, label: 'คลังเกม' },
     { to: '/friends', icon: Users, label: 'เพื่อน', badge: friendRequestsCount },
     { to: '/rooms', icon: Globe, label: 'ห้องสด' },
-    { to: '/leaderboard', icon: Trophy, label: 'อันดับ' },
   ];
 
   return (

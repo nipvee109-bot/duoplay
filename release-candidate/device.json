@@ -1,0 +1,38 @@
+{
+  "version": "2.0.0-rc.1",
+  "devices": {
+    "PC_Chrome": {
+      "discovery": "PASS",
+      "playNow": "PASS",
+      "lobby": "PASS",
+      "gameplay": "PASS",
+      "result": "PASS",
+      "rematch": "PASS"
+    },
+    "Mobile_Chrome": {
+      "discovery": "PASS",
+      "playNow": "PASS",
+      "lobby": "PASS",
+      "gameplay": "PASS",
+      "result": "PASS",
+      "rematch": "PASS"
+    },
+    "Mobile_Safari": {
+      "discovery": "PASS",
+      "playNow": "PASS",
+      "lobby": "PASS",
+      "gameplay": "PASS",
+      "result": "PASS",
+      "rematch": "PASS"
+    },
+    "Tablet_Safari": {
+      "discovery": "PASS",
+      "playNow": "PASS",
+      "lobby": "PASS",
+      "gameplay": "PASS",
+      "result": "PASS",
+      "rematch": "PASS"
+    }
+  },
+  "status": "PASS"
+}

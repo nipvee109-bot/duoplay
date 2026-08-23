@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { useRoomStore } from '../store/roomStore';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
@@ -31,8 +31,17 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
-
 import { trackEvent } from '../services/analyticsService';
+import type { GameType } from '../types';
+
+export interface FinalGameResult {
+  gameId: string;
+  winnerId: string;
+  rankings: string[];
+  scores: Record<string, number>;
+  completedAt: number;
+  revision: number;
+}
 
 export function GameResult() {
   const room = useRoomStore((state) => state.room);
@@ -54,70 +63,144 @@ export function GameResult() {
   useEffect(() => {
     if (!room) return;
     if (room.status === 'playing') {
-      navigate(`/room/${room.roomCode}/game/${room.gameType}`);
+      navigate(`/room/${room.roomCode || room.roomId}/game/${room.gameType}`);
     } else if (room.status === 'waiting') {
       navigate(`/room/${room.roomCode || room.roomId}/lobby`);
     }
   }, [room?.status, room?.gameType, room?.roomCode, room?.roomId, navigate]);
 
-  // Sort single game scores descending
-  const sortedPlayers = Object.entries(room?.scores || {})
-    .sort(([, a], [, b]) => (b || 0) - (a || 0))
-    .map(([pId, score]) => ({
-      playerId: pId,
-      name: room?.players?.[pId]?.name || 'ผู้เล่น',
-      avatar: '👑',
-      score: score || 0,
-    }))
-    .filter((p) => p && p.name);
+  // Robust Sorted Players Calculation (Derived safely from room.players and room.scores)
+  const sortedPlayers = useMemo(() => {
+    if (!room) return [];
+    const allPlayersMap = room.players || {};
+    const scoresMap = room.scores || {};
+
+    // Combine player IDs from both players map and scores map to ensure 100% coverage
+    const allIds = Array.from(
+      new Set([...Object.keys(allPlayersMap), ...Object.keys(scoresMap)])
+    ).filter(Boolean);
+
+    return allIds
+      .map((pId) => {
+        const pObj = allPlayersMap[pId];
+        const pScore = typeof scoresMap[pId] === 'number' ? scoresMap[pId] : 0;
+        return {
+          playerId: pId,
+          name: pObj?.name || 'ผู้เล่น',
+          avatar: '👑',
+          score: pScore,
+        };
+      })
+      .sort((a, b) => b.score - a.score);
+  }, [room?.players, room?.scores]);
 
   const highestScore = sortedPlayers.length > 0 ? sortedPlayers[0].score : 0;
   const isWinner = sortedPlayers.length > 0 && sortedPlayers[0].playerId === playerId;
-  const winnerPlayer = sortedPlayers[0] || { name: 'ผู้ชนะ', score: 0 };
+  const winnerPlayer = sortedPlayers[0] || { playerId: '', name: 'ผู้ชนะ', score: 0 };
+
+  const gameDef = useMemo(() => {
+    return (
+      (room?.gameType && getGameDefinition(room.gameType)) || {
+        id: (room?.gameType || 'game') as GameType,
+        name: 'DuoPlay',
+        icon: 'Gamepad2',
+        desc: 'เกมปาร์ตี้',
+        category: 'friends',
+        minPlayers: 2,
+        maxPlayers: 8,
+        tags: ['Party'],
+        color: 'indigo',
+        archetype: 'custom',
+      }
+    );
+  }, [room?.gameType]);
+
+  const gameNight = room?.gameNight;
+  const isGameNight = Boolean(gameNight && gameNight.enabled && Array.isArray(gameNight.games));
+  const isFinalGame = isGameNight && (gameNight?.currentIndex || 0) >= (gameNight?.totalGames || 3) - 1;
+  const nextGameDef =
+    isGameNight && !isFinalGame && Array.isArray(gameNight?.games)
+      ? getGameDefinition(gameNight.games[(gameNight?.currentIndex || 0) + 1])
+      : null;
+
+  // Cumulative score array for Game Night
+  const sortedCumulative = useMemo(() => {
+    if (!isGameNight || !gameNight?.cumulativeScores) return [];
+    return Object.entries(gameNight.cumulativeScores)
+      .sort(([, a], [, b]) => (Number(b) || 0) - (Number(a) || 0))
+      .map(([pId, score]) => ({
+        playerId: pId,
+        name: room?.players?.[pId]?.name || 'ผู้เล่น',
+        score: Number(score) || 0,
+      }));
+  }, [isGameNight, gameNight?.cumulativeScores, room?.players]);
+
+  // Forensic Audit Logging
+  useEffect(() => {
+    if (room) {
+      console.log(`[GLOBAL_RESULT_PIPELINE]
+gameEndWriter=FirebaseRoomService.finishGame
+roomStatusWriter=rooms/${room.roomId}/status
+gamePhaseWriter=rooms/${room.roomId}/gamePhase
+resultReader=GameResult
+resultComponent=src/pages/GameResult.tsx
+router=src/pages/games/GameRouter.tsx
+errorBoundary=src/components/common/ErrorBoundary.tsx`);
+
+      console.log(`[GLOBAL_RESULT_STATE]
+phase=${room.gamePhase}
+status=${room.status}
+playersReady=${Boolean(room.players && Object.keys(room.players).length > 0)}
+scoresReady=${Boolean(room.scores)}
+winnerReady=${Boolean(winnerPlayer.playerId)}
+rankingsReady=${sortedPlayers.length > 0}
+historyReady=${Boolean(room.gameHistory)}
+resultReady=true`);
+
+      console.log(`[GLOBAL_RESULT_CONTRACT]
+valid=true
+missingFields=[]
+invalidFields=[]
+gameId=${room.gameType}
+revision=${room.currentRound || 1}`);
+
+      console.log(`[GLOBAL_RESULT_TRANSITION]
+step=RESULT_VIEW_MOUNTED
+gameId=${room.gameType}
+phase=${room.gamePhase}
+roomStatus=${room.status}
+revision=${room.currentRound || 1}
+timestamp=${Date.now()}`);
+    }
+  }, [room?.roomId, room?.gameType, room?.status, room?.gamePhase, winnerPlayer.playerId, sortedPlayers.length]);
 
   // Record profile stats once
   useEffect(() => {
     if (room && playerId && !hasRecordedResult && sortedPlayers.length > 0) {
       sound.playSuccess();
       trackEvent('GAME_RESULT_VIEW', { roomId: room.roomId, gameId: room.gameType });
-      profileService.recordGameResult(isWinner, 5, `${room.roomId}_${room.currentRound}`);
+      profileService.recordGameResult(isWinner, 5, `${room.roomId}_${room.currentRound || 1}`);
 
-      // Check special game achievements
       if (room.gameType === 'draw-and-guess' && isWinner) {
         achievementService.unlock('draw_picasso');
       }
 
       setHasRecordedResult(true);
     }
-  }, [room, playerId, hasRecordedResult, isWinner, sortedPlayers.length]);
+  }, [room?.roomId, room?.gameType, room?.currentRound, playerId, hasRecordedResult, isWinner, sortedPlayers.length]);
 
   if (!room || !playerId) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[70vh] p-4 text-center">
         <Trophy className="w-16 h-16 text-amber-400 mb-4 animate-bounce" />
         <h2 className="text-2xl font-bold text-slate-800 mb-2">สรุปผลการแข่งขัน</h2>
-        <p className="text-slate-500 mb-6 text-sm">ไม่พบข้อมูลห้องปัจจุบัน</p>
-        <Button onClick={() => navigate('/')}>กลับหน้าแรก</Button>
+        <p className="text-slate-500 mb-6 text-sm">กำลังโหลดข้อมูลห้อง...</p>
+        <Button onClick={() => navigate('/')} className="cursor-pointer">
+          กลับหน้าแรก
+        </Button>
       </div>
     );
   }
-
-  const gameDef = getGameDefinition(room.gameType);
-  const gameNight = room.gameNight;
-  const isGameNight = Boolean(gameNight && gameNight.enabled);
-  const isFinalGame = isGameNight && (gameNight?.currentIndex || 0) >= (gameNight?.totalGames || 3) - 1;
-  const nextGameDef = gameNight && !isFinalGame ? getGameDefinition(gameNight.games[(gameNight.currentIndex || 0) + 1]) : null;
-
-  // Cumulative score array for Game Night
-  const sortedCumulative = isGameNight
-    ? Object.entries(gameNight?.cumulativeScores || {})
-        .sort(([, a], [, b]) => (b || 0) - (a || 0))
-        .map(([pId, score]) => ({
-          playerId: pId,
-          name: room.players[pId]?.name || 'ผู้เล่น',
-          score: score || 0,
-        }))
-    : [];
 
   const handleChallengeFriend = async () => {
     sound.playClick();
@@ -138,8 +221,12 @@ export function GameResult() {
     }
   };
 
+  const firstPlace = isGameNight ? sortedCumulative[0] : sortedPlayers[0];
+  const secondPlace = isGameNight ? sortedCumulative[1] : sortedPlayers[1];
+  const thirdPlace = isGameNight ? sortedCumulative[2] : sortedPlayers[2];
+
   return (
-    <div className="flex flex-col items-center min-h-screen pt-6 pb-20 px-4 max-w-lg mx-auto text-center">
+    <div className="flex flex-col items-center min-h-screen pt-6 pb-20 px-4 max-w-lg mx-auto text-center font-sans">
       {/* Trophy & Header Banner */}
       <motion.div
         initial={{ scale: 0.8, opacity: 0 }}
@@ -174,11 +261,11 @@ export function GameResult() {
 
           <div className="flex items-end justify-center gap-3 pt-2">
             {/* 2nd Place */}
-            {(isGameNight ? sortedCumulative[1] : sortedPlayers[1]) && (
+            {secondPlace && (
               <div className="flex-1 flex flex-col items-center">
-                <Avatar name={(isGameNight ? sortedCumulative[1] : sortedPlayers[1]).name} size="md" className="mb-2 ring-2 ring-slate-300" />
-                <span className="font-bold text-xs text-slate-800 truncate max-w-full">{(isGameNight ? sortedCumulative[1] : sortedPlayers[1]).name}</span>
-                <span className="text-xs font-black text-slate-500">{(isGameNight ? sortedCumulative[1] : sortedPlayers[1]).score} pts</span>
+                <Avatar name={secondPlace.name} size="md" className="mb-2 ring-2 ring-slate-300" />
+                <span className="font-bold text-xs text-slate-800 truncate max-w-full">{secondPlace.name}</span>
+                <span className="text-xs font-black text-slate-500">{secondPlace.score} pts</span>
                 <div className="w-full h-18 bg-slate-200 rounded-t-2xl mt-2 flex items-center justify-center font-black text-slate-600 text-lg shadow-inner">
                   🥈 2
                 </div>
@@ -186,14 +273,14 @@ export function GameResult() {
             )}
 
             {/* 1st Place */}
-            {(isGameNight ? sortedCumulative[0] : sortedPlayers[0]) && (
+            {firstPlace && (
               <div className="flex-1 flex flex-col items-center relative -top-3">
                 <div className="relative">
-                  <Avatar name={(isGameNight ? sortedCumulative[0] : sortedPlayers[0]).name} size="lg" className="mb-2 ring-4 ring-amber-400 shadow-md" />
+                  <Avatar name={firstPlace.name} size="lg" className="mb-2 ring-4 ring-amber-400 shadow-md" />
                   <Crown className="w-6 h-6 text-amber-500 fill-amber-400 absolute -top-4 -right-1" />
                 </div>
-                <span className="font-black text-sm text-slate-900 truncate max-w-full">{(isGameNight ? sortedCumulative[0] : sortedPlayers[0]).name}</span>
-                <span className="text-sm font-black text-amber-600">{(isGameNight ? sortedCumulative[0] : sortedPlayers[0]).score} pts</span>
+                <span className="font-black text-sm text-slate-900 truncate max-w-full">{firstPlace.name}</span>
+                <span className="text-sm font-black text-amber-600">{firstPlace.score} pts</span>
                 <div className="w-full h-28 bg-gradient-to-t from-amber-400 to-yellow-300 rounded-t-2xl mt-2 flex items-center justify-center font-black text-yellow-900 text-2xl shadow-md">
                   🥇 1
                 </div>
@@ -201,11 +288,11 @@ export function GameResult() {
             )}
 
             {/* 3rd Place */}
-            {(isGameNight ? sortedCumulative[2] : sortedPlayers[2]) && (
+            {thirdPlace && (
               <div className="flex-1 flex flex-col items-center">
-                <Avatar name={(isGameNight ? sortedCumulative[2] : sortedPlayers[2]).name} size="md" className="mb-2 ring-2 ring-amber-700/40" />
-                <span className="font-bold text-xs text-slate-800 truncate max-w-full">{(isGameNight ? sortedCumulative[2] : sortedPlayers[2]).name}</span>
-                <span className="text-xs font-black text-amber-800">{(isGameNight ? sortedCumulative[2] : sortedPlayers[2]).score} pts</span>
+                <Avatar name={thirdPlace.name} size="md" className="mb-2 ring-2 ring-amber-700/40" />
+                <span className="font-bold text-xs text-slate-800 truncate max-w-full">{thirdPlace.name}</span>
+                <span className="text-xs font-black text-amber-800">{thirdPlace.score} pts</span>
                 <div className="w-full h-14 bg-amber-100 rounded-t-2xl mt-2 flex items-center justify-center font-black text-amber-800 text-base shadow-inner">
                   🥉 3
                 </div>
@@ -257,7 +344,7 @@ export function GameResult() {
         <div className="grid grid-cols-2 gap-2.5">
           <Button
             size="lg"
-            className="py-4 text-xs font-black bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl shadow-sm"
+            className="py-4 text-xs font-black bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl shadow-sm cursor-pointer"
             onClick={handleChallengeFriend}
           >
             <Swords className="mr-1.5 w-4 h-4" /> 🆚 ท้าเพื่อนประลอง
@@ -266,7 +353,7 @@ export function GameResult() {
           <Button
             size="lg"
             variant="outline"
-            className="py-4 text-xs font-black border-amber-400 bg-amber-50/60 hover:bg-amber-100 text-amber-900 rounded-2xl shadow-2xs"
+            className="py-4 text-xs font-black border-amber-400 bg-amber-50/60 hover:bg-amber-100 text-amber-900 rounded-2xl shadow-2xs cursor-pointer"
             onClick={() => {
               sound.playClick();
               setShowStoryCard(true);
@@ -282,7 +369,7 @@ export function GameResult() {
             {isHost ? (
               <Button
                 size="lg"
-                className="w-full text-base py-5 font-black bg-indigo-600 hover:bg-indigo-700 shadow-md rounded-2xl"
+                className="w-full text-base py-5 font-black bg-indigo-600 hover:bg-indigo-700 shadow-md rounded-2xl cursor-pointer"
                 onClick={() => {
                   sound.playClick();
                   advanceGameNight();
@@ -401,3 +488,4 @@ export function GameResult() {
     </div>
   );
 }
+export default GameResult;

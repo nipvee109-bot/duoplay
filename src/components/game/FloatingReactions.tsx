@@ -12,7 +12,7 @@ interface FloatingEmoji {
   x: number;
 }
 
-export function FloatingReactions() {
+export function FloatingReactions({ hideTrigger = false }: { hideTrigger?: boolean }) {
   const room = useRoomStore((state) => state.room);
   const playerId = useRoomStore((state) => state.playerId);
   const submitAnswer = useRoomStore((state) => state.submitAnswer);
@@ -80,41 +80,43 @@ export function FloatingReactions() {
         </AnimatePresence>
       </div>
 
-      {/* Floating Reactions Bar Trigger */}
-      <div className="fixed bottom-6 right-4 z-40 flex items-center gap-1.5 bg-white/90 backdrop-blur-md p-1.5 rounded-full shadow-lg border border-slate-200">
-        <AnimatePresence>
-          {isOpen && (
-            <motion.div
-              initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 'auto', opacity: 1 }}
-              exit={{ width: 0, opacity: 0 }}
-              className="flex gap-1 overflow-hidden pr-1"
-            >
-              {REACTION_LIST.map((emoji) => (
-                <motion.button
-                  key={emoji}
-                  whileTap={{ scale: 1.3 }}
-                  type="button"
-                  onClick={() => sendReaction(emoji)}
-                  className="w-10 h-10 flex items-center justify-center text-2xl hover:scale-125 transition-transform cursor-pointer"
-                >
-                  {emoji}
-                </motion.button>
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
+      {/* Floating Reactions Bar Trigger (Hidden in full 3D gameplay like 3d-mini-arena) */}
+      {!hideTrigger && (
+        <div className="fixed bottom-6 right-4 z-40 flex items-center gap-1.5 bg-white/90 backdrop-blur-md p-1.5 rounded-full shadow-lg border border-slate-200">
+          <AnimatePresence>
+            {isOpen && (
+              <motion.div
+                initial={{ width: 0, opacity: 0 }}
+                animate={{ width: 'auto', opacity: 1 }}
+                exit={{ width: 0, opacity: 0 }}
+                className="flex gap-1 overflow-hidden pr-1"
+              >
+                {REACTION_LIST.map((emoji) => (
+                  <motion.button
+                    key={emoji}
+                    whileTap={{ scale: 1.3 }}
+                    type="button"
+                    onClick={() => sendReaction(emoji)}
+                    className="w-10 h-10 flex items-center justify-center text-2xl hover:scale-125 transition-transform cursor-pointer"
+                  >
+                    {emoji}
+                  </motion.button>
+                ))}
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-        <button
-          type="button"
-          onClick={() => setIsOpen(!isOpen)}
-          className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${
-            isOpen ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-          }`}
-        >
-          <span className="text-xl">{isOpen ? '✕' : '✨'}</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => setIsOpen(!isOpen)}
+            className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${
+              isOpen ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <span className="text-xl">{isOpen ? '✕' : '✨'}</span>
+          </button>
+        </div>
+      )}
     </>
   );
 }

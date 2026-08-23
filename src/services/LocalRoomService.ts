@@ -116,11 +116,13 @@ export class LocalRoomService implements IRoomService {
     return { room, playerId };
   }
 
-  async joinRoom(roomCode: string, playerName: string) {
+  async joinRoom(roomCodeOrId: string, playerName: string) {
     const rooms = this.getRooms();
-    const room = Object.values(rooms).find(r => r.roomCode === roomCode.toUpperCase().trim());
-    if (!room) throw new Error('Room not found');
-    if (room.status !== 'waiting') throw new Error('Game already started');
+    const raw = (roomCodeOrId || '').trim();
+    const target = raw.toUpperCase();
+    const room = Object.values(rooms).find(r => r.roomCode?.toUpperCase() === target || r.roomId === raw || r.roomId?.toUpperCase() === target);
+    if (!room) throw new Error('ไม่พบห้องที่ระบุ กรุณาตรวจสอบรหัสห้องอีกครั้ง');
+    if (room.status !== 'waiting') throw new Error('เกมในห้องนี้ได้เริ่มไปแล้ว');
 
     const playerId = generateId();
     room.players[playerId] = {
@@ -181,6 +183,16 @@ export class LocalRoomService implements IRoomService {
     }
   }
 
+  async updatePlayerName(roomId: string, playerId: string, newName: string) {
+    const rooms = this.getRooms();
+    if (rooms[roomId] && rooms[roomId].players[playerId]) {
+      const cleanName = (newName || 'ผู้เล่น').trim().substring(0, 30);
+      rooms[roomId].players[playerId].name = cleanName;
+      this.saveRooms(rooms);
+      this.notify(roomId, rooms[roomId]);
+    }
+  }
+
   async startGame(roomId: string) {
     const rooms = this.getRooms();
     if (rooms[roomId]) {
@@ -224,11 +236,14 @@ export class LocalRoomService implements IRoomService {
     }
   }
 
-  async revealAnswers(roomId: string) {
+  async revealAnswers(roomId: string, _hostId: string, revealedAnswer?: string) {
     const rooms = this.getRooms();
     if (rooms[roomId]) {
       rooms[roomId].revealed = true;
       rooms[roomId].gamePhase = 'revealing';
+      if (revealedAnswer !== undefined) {
+        rooms[roomId].revealedAnswer = revealedAnswer;
+      }
       this.saveRooms(rooms);
       this.notify(roomId, rooms[roomId]);
     }
@@ -257,6 +272,7 @@ export class LocalRoomService implements IRoomService {
       rooms[roomId].answers = {};
       rooms[roomId].submittedPlayers = [];
       rooms[roomId].revealed = false;
+      rooms[roomId].revealedAnswer = undefined;
       this.saveRooms(rooms);
       this.notify(roomId, rooms[roomId]);
     }
@@ -345,6 +361,9 @@ export class LocalRoomService implements IRoomService {
       room.answers = {};
       room.submittedPlayers = [];
       room.revealed = false;
+      room.revealedAnswer = undefined;
+      room.gameSpecificState = undefined;
+      room.gameSessionId = `gs_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       // Reset players ready status except host
       for (const p of Object.values(room.players || {})) {
         if (!p.isHost) p.ready = false;
@@ -365,6 +384,8 @@ export class LocalRoomService implements IRoomService {
       room.answers = {};
       room.submittedPlayers = [];
       room.revealed = false;
+      room.revealedAnswer = undefined;
+      room.gameSpecificState = undefined;
       // Reset players ready status except host
       for (const p of Object.values(room.players || {})) {
         if (!p.isHost) p.ready = false;
@@ -385,6 +406,9 @@ export class LocalRoomService implements IRoomService {
       room.answers = {};
       room.submittedPlayers = [];
       room.revealed = false;
+      room.revealedAnswer = undefined;
+      room.gameSpecificState = undefined;
+      room.gameSessionId = `gs_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       // Reset current game scores for fresh match
       const resetScores: Record<string, number> = {};
       for (const pId of Object.keys(room.players || {})) {

@@ -1,28 +1,54 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { useRoomStore } from '../store/roomStore';
 import { achievementService } from '../services/achievementService';
+import { profileService } from '../services/profileService';
+import { debugTracer } from '../services/debugTracer';
+import { getSharedFirebase } from '../services/firebaseClient';
 import toast from 'react-hot-toast';
 import { ArrowLeft, Users, LogIn } from 'lucide-react';
 
 export function JoinRoom() {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const urlCode = searchParams.get('code') || searchParams.get('room') || '';
 
   const [code, setCode] = useState(urlCode.toUpperCase());
-  const [name, setName] = useState(() => localStorage.getItem('duoplay_player_name') || '');
+  const [name, setName] = useState(() => profileService.getProfile().name || localStorage.getItem('duoplay_player_name') || '');
 
   const joinRoom = useRoomStore((state) => state.joinRoom);
   const loading = useRoomStore((state) => state.loading);
+  const currentRoom = useRoomStore((state) => state.room);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const activeRoom = useRoomStore.getState().room;
+    if (activeRoom) {
+      console.log(`[JOIN_PAGE][MOUNT] Active room ${activeRoom.roomId} found, leaving room for clean join slate`);
+      useRoomStore.getState().leaveRoom();
+    }
+
+    console.log(`[JOIN_PAGE][MOUNT]
+pathname=${location.pathname}
+search=${location.search}
+roomCodeFromUrl=${urlCode || 'none'}
+currentRoomId=none`);
+  }, []);
 
   useEffect(() => {
     if (urlCode) {
       setCode(urlCode.toUpperCase());
     }
   }, [urlCode]);
+
+  useEffect(() => {
+    console.log(`[JOIN_PAGE][STATE]
+inputRoomCode=${code || 'none'}
+currentRoomId=${currentRoom?.roomId || 'none'}
+isJoining=${loading}`);
+  }, [code, currentRoom?.roomId, loading]);
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,15 +57,104 @@ export function JoinRoom() {
 
     if (!cleanCode || !cleanName) return;
 
+    console.log(`[JOIN_PAGE_TARGET]
+enteredCode=${cleanCode}
+currentRoomId=${currentRoom?.roomId || 'none'}
+targetRoomCode=${cleanCode}`);
+
+    // Section 6: Direct test on same Firebase instance
+    try {
+      const fb = getSharedFirebase();
+      if (fb) {
+        const codeSnap = await fb.get(fb.ref(fb.db, `roomCodes/${cleanCode}`));
+        const indexExists = codeSnap.exists();
+        const resolvedRoomId = indexExists ? codeSnap.val() : 'none';
+        let roomExists = false;
+        let roomStatus = 'none';
+        let rCode = 'none';
+        let hostId = 'none';
+        if (indexExists && resolvedRoomId) {
+          const rSnap = await fb.get(fb.ref(fb.db, `rooms/${resolvedRoomId}`));
+          roomExists = rSnap.exists();
+          if (roomExists) {
+            const val = rSnap.val();
+            roomStatus = val?.status || 'unknown';
+            rCode = val?.roomCode || 'unknown';
+            hostId = val?.hostId || 'unknown';
+          }
+        }
+        console.log(`[TARGET_DIRECT_TEST]
+roomCode=${cleanCode}
+indexExists=${indexExists}
+resolvedRoomId=${resolvedRoomId}
+roomExists=${roomExists}
+roomStatus=${roomStatus}
+roomCode=${rCode}
+hostId=${hostId}
+errorCode=none
+errorMessage=none`);
+      }
+    } catch (directErr: any) {
+      console.log(`[TARGET_DIRECT_TEST]
+roomCode=${cleanCode}
+indexExists=error
+resolvedRoomId=none
+roomExists=false
+roomStatus=none
+roomCode=none
+hostId=none
+errorCode=${directErr?.code || 'ERROR'}
+errorMessage=${directErr?.message}`);
+    }
+
+    console.log(`[JOIN_PAGE][CLICK]
+inputRoomCode=${cleanCode}`);
+
+    console.log(`[JOIN_PAGE][CALL_JOIN]
+inputRoomCode=${cleanCode}`);
+
+    console.log(`[JOIN_PAGE][INPUT]
+roomCode=${cleanCode}`);
+
+    debugTracer.update({
+      targetRoomCode: cleanCode,
+      targetRoomId: cleanCode,
+      joinResult: 'loading',
+      roomRead: false,
+      playerWrite: false,
+    });
+
     try {
       localStorage.setItem('duoplay_player_name', cleanName);
+      profileService.saveProfile({ name: cleanName });
       achievementService.incrementCounter('roomsJoined', 1);
       const result = await joinRoom(cleanCode, cleanName);
       if (result?.room) {
-        toast.success(`เข้าร่วมห้อง ${cleanCode} สำเร็จ!`);
-        navigate(`/room/${cleanCode}/lobby`);
+        console.log(`[JOIN_PAGE][TARGET_RESOLVED]
+roomCode=${result.room.roomCode}
+roomId=${result.room.roomId}`);
+        console.log(`[JOIN_PAGE][RESULT]
+success=true
+roomId=${result.room.roomId}
+roomCode=${result.room.roomCode}
+error=none`);
+        console.log(`[JOIN_PAGE][JOIN_RESULT]
+success=true
+roomId=${result.room.roomId}`);
+        const navCode = result.room.roomCode || cleanCode;
+        toast.success(`เข้าร่วมห้อง ${navCode} สำเร็จ!`);
+        navigate(`/room/${navCode}/lobby`);
       }
     } catch (err: any) {
+      console.log(`[JOIN_PAGE][RESULT]
+success=false
+roomId=none
+roomCode=${cleanCode}
+error=${err.message}`);
+      console.log(`[JOIN_PAGE][JOIN_RESULT]
+success=false
+roomId=none
+error=${err.message}`);
       toast.error(err.message || 'ไม่สามารถเข้าร่วมห้องได้ กรุณาตรวจสอบรหัสห้อง');
     }
   };

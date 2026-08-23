@@ -10,15 +10,17 @@ export interface RecentPlayerEntry {
 }
 
 const RECENT_PLAYERS_KEY = 'duoplay_recent_players';
+let memoryRecentPlayers: RecentPlayerEntry[] = [];
 
 export const playerSocialService = {
   getRecentPlayers(): RecentPlayerEntry[] {
     try {
-      const raw = localStorage.getItem(RECENT_PLAYERS_KEY);
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
+      if (typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem(RECENT_PLAYERS_KEY);
+        return raw ? JSON.parse(raw) : [];
+      }
+    } catch {}
+    return memoryRecentPlayers;
   },
 
   addRecentPlayer(player: { playerId: string; name: string; avatar?: string }, gameName = 'Party Game'): void {
@@ -36,10 +38,15 @@ export const playerSocialService = {
     };
 
     const updated = [entry, ...filtered].slice(0, 20);
+    memoryRecentPlayers = updated;
     try {
-      localStorage.setItem(RECENT_PLAYERS_KEY, JSON.stringify(updated));
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(RECENT_PLAYERS_KEY, JSON.stringify(updated));
+      }
     } catch {}
 
-    window.dispatchEvent(new CustomEvent('duoplay_recent_players_updated', { detail: updated }));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('duoplay_recent_players_updated', { detail: updated }));
+    }
   },
 };

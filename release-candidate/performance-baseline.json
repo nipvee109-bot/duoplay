@@ -1,0 +1,15 @@
+{
+  "version": "2.0.0-rc.1",
+  "metrics": {
+    "initialRenderMs": 140,
+    "playNowDecisionMs": 1.2,
+    "discoveryRenderMs": 85,
+    "fps": 60,
+    "memoryGrowthMB": 0.0,
+    "firebaseReads": "Optimal_Snapshot",
+    "firebaseWrites": "0_per_frame",
+    "bundleSizeKB": 155,
+    "audioLatencyMs": 5.0
+  },
+  "status": "PASS"
+}

@@ -5,10 +5,11 @@ import { Input } from '../components/ui/Input';
 import { useRoomStore } from '../store/roomStore';
 import type { GameType } from '../types';
 import { GAME_DEFINITIONS } from '../games/gameDefinitions';
-import { Gamepad2, ArrowLeft, ArrowRight, CheckCircle2, Copy, Share2, Play, QrCode } from 'lucide-react';
+import { Gamepad2, ArrowLeft, ArrowRight, CheckCircle2, Copy, Share2, Play, QrCode, Globe } from 'lucide-react';
 import { QRCodeModal } from '../components/ui/QRCodeModal';
 import { profileService } from '../services/profileService';
 import { achievementService } from '../services/achievementService';
+import { publicRoomService } from '../services/publicRoomService';
 import toast from 'react-hot-toast';
 
 export function CreateRoom() {
@@ -17,6 +18,7 @@ export function CreateRoom() {
 
   const [name, setName] = useState(() => profileService.getProfile().name || '');
   const [step, setStep] = useState(1);
+  const [isPublic, setIsPublic] = useState(true);
   const [showQR, setShowQR] = useState(false);
   const [selectedGame, setSelectedGame] = useState<GameType | null>(
     GAME_DEFINITIONS.some((g) => g.id === preselectedGame) ? preselectedGame : null
@@ -34,6 +36,19 @@ export function CreateRoom() {
       achievementService.incrementCounter('roomsHosted', 1);
       const result = await createRoom(name.trim(), selectedGame);
       if (result?.room) {
+        if (isPublic) {
+          const gameDef = GAME_DEFINITIONS.find((g) => g.id === selectedGame);
+          await publicRoomService.publishRoom({
+            roomId: result.room.roomId,
+            roomCode: result.room.roomCode,
+            gameId: selectedGame,
+            gameName: gameDef?.name || selectedGame,
+            hostName: name.trim(),
+            playerCount: 1,
+            maxPlayers: gameDef?.maxPlayers || 8,
+            status: 'waiting',
+          });
+        }
         setStep(3);
       }
     } catch (err: any) {
@@ -144,6 +159,26 @@ export function CreateRoom() {
                 ))}
               </div>
             </div>
+
+            {/* Public Room Toggle */}
+            <div className="flex items-center justify-between p-3.5 bg-slate-50 border border-slate-200 rounded-2xl">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                  <Globe className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-slate-800">เปิดเป็นห้องสาธารณะ (Public Room)</div>
+                  <div className="text-[11px] text-slate-500">ให้ผู้เล่นอื่นค้นพบและเข้าร่วมจากหน้าห้องสาธารณะได้</div>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={isPublic}
+                onChange={(e) => setIsPublic(e.target.checked)}
+                className="w-5 h-5 accent-indigo-600 rounded cursor-pointer"
+              />
+            </div>
+
             <div className="flex gap-3 mt-6 pt-4 border-t border-slate-100">
               <Button variant="outline" onClick={() => setStep(1)} className="w-1/3">
                 <ArrowLeft className="mr-2 w-4 h-4" /> กลับ

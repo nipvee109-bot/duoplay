@@ -300,7 +300,37 @@ export const thisOrThatQuestions: ThisOrThatQuestion[] = [
     "optionA": "พิซซ่า",
     "optionB": "ซูชิ",
     "category": "couple"
-  }
+  },
+  { "id": "tot_51", "optionA": "ส้มตำปูปลาร้า", "optionB": "ส้มตำไทยไข่เค็ม", "category": "friends" },
+  { "id": "tot_52", "optionA": "หมูกระทะ", "optionB": "ชาบูญี่ปุ่น", "category": "couple" },
+  { "id": "tot_53", "optionA": "กาแฟดำ", "optionB": "ชานมไข่มุก", "category": "friends" },
+  { "id": "tot_54", "optionA": "นอนดูหนังอยู่บ้าน", "optionB": "เดินห้างช็อปปิ้ง", "category": "couple" },
+  { "id": "tot_55", "optionA": "พิมพ์แชต", "optionB": "โทรคุยเปิดกล้อง", "category": "couple" },
+  { "id": "tot_56", "optionA": "บินไปญี่ปุ่น", "optionB": "บินไปยุโรป", "category": "random" },
+  { "id": "tot_57", "optionA": "ขับรถเอง", "optionB": "นั่งรถไฟฟ้า", "category": "friends" },
+  { "id": "tot_58", "optionA": "เกมมือถือ", "optionB": "เกมคอนโซล / PC", "category": "random" },
+  { "id": "tot_59", "optionA": "ประหยัดเงิน", "optionB": "ซื้อความสุขทันที", "category": "random" },
+  { "id": "tot_60", "optionA": "ตื่นเต้นผจญภัย", "optionB": "สงบเรียบง่าย", "category": "couple" },
+  { "id": "tot_61", "optionA": "เพลงป๊อปสดใส", "optionB": "เพลงร็อกหนักแน่น", "category": "friends" },
+  { "id": "tot_62", "optionA": "เสื้อผ้าโทนขาวดำ", "optionB": "เสื้อผ้าสีสันสดใส", "category": "random" },
+  { "id": "tot_63", "optionA": "อ่านหนังสือเล่ม", "optionB": "อ่าน E-book ในแท็บเล็ต", "category": "random" },
+  { "id": "tot_64", "optionA": "กินเผ็ดจัดจ้าน", "optionB": "กินรสจืดกลมกล่อม", "category": "friends" },
+  { "id": "tot_65", "optionA": "เที่ยวน้ำตกกลางป่า", "optionB": "เที่ยวเกาะทะเลอันดามัน", "category": "random" },
+  { "id": "tot_66", "optionA": "สุนัขแสนรู้", "optionB": "แมวเหมียวขี้อ้อน", "category": "couple" },
+  { "id": "tot_67", "optionA": "ทำงานที่ออฟฟิศ", "optionB": "Work from Home ที่บ้าน", "category": "random" },
+  { "id": "tot_68", "optionA": "อาหารทำเองที่บ้าน", "optionB": "สั่งเดลิเวอรี่ส่งถึงหน้าบ้าน", "category": "couple" },
+  { "id": "tot_69", "optionA": "ซีรีส์เกาหลีฟินๆ", "optionB": "หนังไซไฟแอ็กชันฮอลลีวูด", "category": "friends" },
+  { "id": "tot_70", "optionA": "สวนสนุกเครื่องเล่นหวาดเสียว", "optionB": "พิพิธภัณฑ์สัตว์น้ำเงียบสงบ", "category": "couple" },
+  { "id": "tot_71", "optionA": "ไอศกรีมโคน", "optionB": "บิงซูถ้วยยักษ์", "category": "friends" },
+  { "id": "tot_72", "optionA": "ห้องนอนไฟสลัวโทนอุ่น", "optionB": "ห้องนอนไฟสว่างขาวชัดเจน", "category": "couple" },
+  { "id": "tot_73", "optionA": "พูดตรงไปตรงมา", "optionB": "รักษาน้ำใจพูดอ้อมๆ", "category": "random" },
+  { "id": "tot_74", "optionA": "วางแผนเที่ยวละเอียดยิบ", "optionB": "เที่ยวแบบปล่อยใจไม่แพลน", "category": "friends" },
+  { "id": "tot_75", "optionA": "บ้านเดี่ยวชานเมือง", "optionB": "คอนโดหรูใจกลางเมือง", "category": "couple" },
+  { "id": "tot_76", "optionA": "ดื่มน้ำเปล่าเย็นเจี๊ยบ", "optionB": "ดื่มน้ำอัดลมซ่าสดชื่น", "category": "random" },
+  { "id": "tot_77", "optionA": "กระเป๋าเป้สะพายหลัง", "optionB": "กระเป๋าถือแฟชั่น", "category": "friends" },
+  { "id": "tot_78", "optionA": "กินมื้อดึกตีสอง", "optionB": "อดใจไว้กินมื้อเช้าจัดเต็ม", "category": "random" },
+  { "id": "tot_79", "optionA": "ดูคอนเสิร์ตสดหน้าเวที", "optionB": "ฟังเพลงใส่หูฟังในห้องเงียบๆ", "category": "friends" },
+  { "id": "tot_80", "optionA": "บอกรักด้วยคำพูดหวานๆ", "optionB": "บอกรักด้วยการกระทำดูแลเอาใจใส่", "category": "couple" }
 ];
 
 export function getThisOrThatQuestions(count: number = 10): ThisOrThatQuestion[] {

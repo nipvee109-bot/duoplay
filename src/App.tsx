@@ -1,5 +1,5 @@
 import React, { useEffect, Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { Layout } from './components/layout/Layout';
 import { Home } from './pages/Home';
 import { ConnectionBanner } from './components/layout/ConnectionBanner';
@@ -31,6 +31,7 @@ const AdminGameHealth = lazy(() => import('./pages/AdminGameHealth').then((m) =>
 const AdminContentHealth = lazy(() => import('./pages/AdminContentHealth').then((m) => ({ default: m.AdminContentHealth })));
 const AdminLogin = lazy(() => import('./pages/AdminLogin').then((m) => ({ default: m.AdminLogin })));
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const PlaytestDashboard = lazy(() => import('./pages/PlaytestDashboard').then((m) => ({ default: m.PlaytestDashboard })));
 
 function PageLoader() {
   return (
@@ -43,6 +44,46 @@ function PageLoader() {
   );
 }
 
+function RouteRoomGuard() {
+  const location = useLocation();
+  const room = useRoomStore((state) => state.room);
+  const playerId = useRoomStore((state) => state.playerId);
+  const leaveRoom = useRoomStore((state) => state.leaveRoom);
+  const prevPathRef = React.useRef(location.pathname);
+
+  useEffect(() => {
+    const prevPath = prevPathRef.current;
+    const currentPath = location.pathname;
+    prevPathRef.current = currentPath;
+
+    const wasInRoomRoute = prevPath.startsWith('/room/');
+    const isInRoomRoute = currentPath.startsWith('/room/');
+
+    // If user navigated away FROM /room/... TO a non-room route (e.g. Browser Back, navbar link, or /join)
+    if (wasInRoomRoute && !isInRoomRoute && room && playerId) {
+      console.log(`[ROUTE_ROOM_GUARD] Leaving room ${room.roomId} due to navigation from ${prevPath} to ${currentPath}`);
+      leaveRoom();
+    }
+  }, [location.pathname, room, playerId, leaveRoom]);
+
+  useEffect(() => {
+    const handlePageHide = () => {
+      const currentRoom = useRoomStore.getState().room;
+      const currentPlayerId = useRoomStore.getState().playerId;
+      if (currentRoom && currentPlayerId) {
+        useRoomStore.getState().leaveRoom();
+      }
+    };
+
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, []);
+
+  return null;
+}
+
 export default function App() {
   const restoreSession = useRoomStore((state) => state.restoreSession);
 
@@ -52,6 +93,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <RouteRoomGuard />
       <ConnectionBanner />
       <Suspense fallback={<PageLoader />}>
         <Routes>
@@ -71,6 +113,7 @@ export default function App() {
             <Route path="shop" element={<Shop />} />
             <Route path="events" element={<Events />} />
             <Route path="events/:eventId" element={<EventDetail />} />
+            <Route path="profile" element={<ProfilePage />} />
             <Route path="profile/:playerId" element={<ProfilePage />} />
             <Route path="custom" element={<CustomGameCreator />} />
             <Route path="custom/:id" element={<CustomGameCreator />} />
@@ -83,6 +126,7 @@ export default function App() {
             <Route path="admin/content-health" element={<AdminContentHealth />} />
             <Route path="create" element={<CreateRoom />} />
             <Route path="join" element={<JoinRoom />} />
+            <Route path="playtest" element={<PlaytestDashboard />} />
             <Route path="room/:roomId/lobby" element={<Lobby />} />
             <Route path="room/:roomId/result" element={<GameResult />} />
           </Route>

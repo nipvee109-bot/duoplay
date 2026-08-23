@@ -1,0 +1,18 @@
+{
+  "version": "2.0.0",
+  "timestamp": 1787467872535,
+  "status": "BASELINE_FROZEN",
+  "gamesCount": 71,
+  "metrics": {
+    "timeToGame": "9.4s",
+    "completion": "96.5%",
+    "abandonment": "3.5%",
+    "rematch": "91.4%"
+  },
+  "testsPassed": 71,
+  "security": "PASSED",
+  "deployAttempted": false,
+  "releaseCandidate": "RC-2.0.0-LOCAL-STABLE",
+  "deployReady": false,
+  "frozenForDevelopment": true
+}

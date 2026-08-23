@@ -232,7 +232,7 @@ export class ContentPoolService {
       return thisOrThatQuestions.map((q) => ({ id: q.id, text: `${q.optionA} vs ${q.optionB}`, optionA: q.optionA, optionB: q.optionB, category: q.category }));
     }
     if (gameId === 'wouldYouRather' || gameId === 'would-you-rather') {
-      return wouldYouRatherQuestions.map((q) => ({ id: q.id, text: 'คุณยอมเลือกอันไหน?', optionA: q.optionA, optionB: q.optionB, category: q.category }));
+      return wouldYouRatherQuestions.map((q) => ({ id: q.id, text: `${q.optionA} หรือ ${q.optionB}?`, optionA: q.optionA, optionB: q.optionB, category: q.category }));
     }
     if (gameId === 'truth-or-dare') {
       return truthOrDareItems.map((q) => ({ id: q.id, text: `[${q.type.toUpperCase()}] ${q.text}`, hint: `ความยาก: ${q.difficulty}`, category: q.category, difficulty: q.difficulty }));

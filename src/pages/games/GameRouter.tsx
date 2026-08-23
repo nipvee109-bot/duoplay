@@ -45,6 +45,20 @@ import { WrongAnswerWins } from './WrongAnswerWins';
 import { RiddleMaster } from './RiddleMaster';
 import { OddOneOut } from './OddOneOut';
 import { TurboRace } from './TurboRace';
+import { BattleArena } from './BattleArena';
+import { MiniGolf } from './MiniGolf';
+import { BluffMaster } from './BluffMaster';
+import { CodeBreaker } from './CodeBreaker';
+import { PuzzleRelay } from './PuzzleRelay';
+import { MiniArena3D } from './MiniArena3D';
+import { SkyfallDodge } from './SkyfallDodge';
+import { ColorCollapse } from './ColorCollapse';
+import { PowerGrid } from './PowerGrid';
+import { EnergyClash } from './EnergyClash';
+import { SignalHunt } from './SignalHunt';
+import { PulseSync } from './PulseSync';
+import { MemoryGrid } from './MemoryGrid';
+import { SignalSketch } from './SignalSketch';
 import { UniversalGame } from './UniversalGame';
 
 interface ErrorBoundaryProps {
@@ -186,6 +200,20 @@ export function GameRouter() {
     'riddle-master': <RiddleMaster />,
     'odd-one-out': <OddOneOut />,
     'turbo-race': <TurboRace />,
+    'battle-arena': <BattleArena />,
+    'mini-golf': <MiniGolf />,
+    'bluff-master-2': <BluffMaster />,
+    'code-breaker': <CodeBreaker />,
+    'puzzle-relay': <PuzzleRelay />,
+    '3d-mini-arena': <MiniArena3D />,
+    'skyfall-dodge': <SkyfallDodge />,
+    'color-collapse': <ColorCollapse />,
+    'power-grid': <PowerGrid />,
+    'energy-clash': <EnergyClash />,
+    'signal-hunt': <SignalHunt />,
+    'pulse-sync': <PulseSync />,
+    'memory-grid': <MemoryGrid />,
+    'signal-sketch': <SignalSketch />,
   };
 
   const activeGameId = gameId || room.gameType;
@@ -200,48 +228,50 @@ export function GameRouter() {
 
   return (
     <div className="flex flex-col min-h-screen bg-slate-50 relative">
-      <header className="bg-white border-b border-slate-200 px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between shadow-xs sticky top-0 z-30">
-        <div className="flex items-center gap-2 sm:gap-3">
-          <Button variant="ghost" size="sm" onClick={handleLeave} className="text-slate-500 p-2">
-            <LogOut size={18} />
-          </Button>
-          <div>
-            <h1 className="font-bold text-slate-800 leading-tight text-base sm:text-lg">DuoPlay</h1>
-            <p className="text-[11px] font-medium text-indigo-500">ห้อง: {room.roomCode}</p>
+      {activeGameId !== '3d-mini-arena' && (
+        <header className="bg-white border-b border-slate-200 px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between shadow-xs sticky top-0 z-30">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <Button variant="ghost" size="sm" onClick={handleLeave} className="text-slate-500 p-2">
+              <LogOut size={18} />
+            </Button>
+            <div>
+              <h1 className="font-bold text-slate-800 leading-tight text-base sm:text-lg">DuoPlay</h1>
+              <p className="text-[11px] font-medium text-indigo-500">ห้อง: {room.roomCode}</p>
+            </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* How to Play button */}
-          <button
-            type="button"
-            onClick={handleOpenHelp}
-            aria-label="ดูวิธีเล่นเกม"
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors text-xs font-bold cursor-pointer"
-          >
-            <HelpCircle size={15} />
-            <span className="hidden sm:inline">วิธีเล่น</span>
-          </button>
+          <div className="flex items-center gap-2 sm:gap-3">
+            {/* How to Play button */}
+            <button
+              type="button"
+              onClick={handleOpenHelp}
+              aria-label="ดูวิธีเล่นเกม"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors text-xs font-bold cursor-pointer"
+            >
+              <HelpCircle size={15} />
+              <span className="hidden sm:inline">วิธีเล่น</span>
+            </button>
 
-          {/* Mini Scoreboard */}
-          <MiniScoreboard />
+            {/* Mini Scoreboard */}
+            <MiniScoreboard />
 
-          {/* Sound Toggle */}
-          <button
-            type="button"
-            onClick={handleToggleSound}
-            aria-label={soundEnabled ? 'ปิดเสียง' : 'เปิดเสียง'}
-            className={`p-2 rounded-xl border transition-colors cursor-pointer ${
-              soundEnabled
-                ? 'bg-indigo-50 text-indigo-600 border-indigo-200 hover:bg-indigo-100'
-                : 'bg-slate-100 text-slate-400 border-slate-200 hover:bg-slate-200'
-            }`}
-            title={soundEnabled ? 'ปิดเสียง' : 'เปิดเสียง'}
-          >
-            {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
-          </button>
-        </div>
-      </header>
+            {/* Sound Toggle */}
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              aria-label={soundEnabled ? 'ปิดเสียง' : 'เปิดเสียง'}
+              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                soundEnabled
+                  ? 'bg-indigo-50 text-indigo-600 border-indigo-200 hover:bg-indigo-100'
+                  : 'bg-slate-100 text-slate-400 border-slate-200 hover:bg-slate-200'
+              }`}
+              title={soundEnabled ? 'ปิดเสียง' : 'เปิดเสียง'}
+            >
+              {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+            </button>
+          </div>
+        </header>
+      )}
 
       <HowToPlayModal
         isOpen={showHowToPlay}
@@ -251,13 +281,13 @@ export function GameRouter() {
 
       <main className="flex-1 flex flex-col w-full pb-16">
         <GameRecoveryBanner />
-        <GameErrorBoundary fallbackCode={room.roomCode}>
+        <GameErrorBoundary key={`${room.roomId}_${activeGameId}_${room.gameSessionId || room.currentRound || 1}`} fallbackCode={room.roomCode}>
           {GameComponent}
         </GameErrorBoundary>
       </main>
 
-      {/* Floating Reactions Layer */}
-      <FloatingReactions />
+      {/* Floating Reactions Layer (Trigger hidden in 3d-mini-arena to prevent covering HUD/Push) */}
+      <FloatingReactions hideTrigger={activeGameId === '3d-mini-arena'} />
     </div>
   );
 }

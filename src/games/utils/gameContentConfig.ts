@@ -574,6 +574,24 @@ export const GAME_CONTENT_CONFIGS: Record<string, GameContentMetadata> = {
     antiRepeat: false,
     description: 'แข่งรถ 2D Top-Down แบบ Real-Time เลี้ยว ดริฟต์ แซง และเก็บไนโตรบูสต์',
   },
+  'battle-arena': {
+    gameId: 'battle-arena',
+    contentType: 'SPECIAL',
+    dynamic: false,
+    minUniqueContent: 10,
+    supportsProceduralGeneration: false,
+    antiRepeat: false,
+    description: 'สมรภูมิต่อสู้ Real-Time 2D Top-Down โจมตี แดชหลบ ยิงพลัง บาเรีย และเก็บพาวเวอร์อัป',
+  },
+  'mini-golf': {
+    gameId: 'mini-golf',
+    contentType: 'SPECIAL',
+    dynamic: false,
+    minUniqueContent: 9,
+    supportsProceduralGeneration: false,
+    antiRepeat: false,
+    description: 'มินิกอล์ฟ 2D ฟิสิกส์แม่นยำ เล็งองศา กำหนดพลัง ตีชิ่งกำแพง หลบอุปสรรค และพิชิต 9 หลุม',
+  },
 };
 
 /**

@@ -3,27 +3,117 @@
     "rooms": {
       "$roomId": {
         ".read": true,
-        ".write": true,
+        ".write": "!data.exists() || !newData.exists() || (data.exists() && newData.hasChildren(['roomId', 'roomCode', 'hostId', 'gameType', 'status']))",
         ".validate": "newData.hasChildren(['roomId', 'roomCode', 'hostId', 'gameType', 'status'])",
-        "roomId": { ".validate": "newData.isString()" },
-        "roomCode": { ".validate": "newData.isString() && newData.val().length >= 4" },
-        "hostId": { ".validate": "newData.isString()" },
-        "gameType": { ".validate": "newData.isString()" },
-        "status": { ".validate": "newData.val() == 'waiting' || newData.val() == 'playing' || newData.val() == 'finished'" },
-        "currentRound": { ".validate": "newData.isNumber()" },
-        "maxRounds": { ".validate": "newData.isNumber()" },
+        "roomId": {
+          ".validate": "newData.isString() && (!data.exists() || data.val() == newData.val())"
+        },
+        "roomCode": {
+          ".validate": "newData.isString() && newData.val().length >= 4 && (!data.exists() || data.val() == newData.val())"
+        },
+        "hostId": {
+          ".validate": "newData.isString() && newData.val().length > 0 && (!data.exists() || data.val() == newData.val() || data.parent().child('players').hasChild(newData.val()))"
+        },
+        "gameType": {
+          ".validate": "newData.isString() && (!data.exists() || data.val() == newData.val())"
+        },
+        "status": {
+          ".validate": "newData.val() == 'waiting' || newData.val() == 'playing' || newData.val() == 'finished'"
+        },
+        "gamePhase": {
+          ".validate": "!newData.exists() || newData.isString()"
+        },
+        "currentRound": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+        },
+        "maxRounds": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 1 && newData.val() <= 100)"
+        },
+        "timer": {
+          ".validate": "!newData.exists() || newData.isNumber()"
+        },
+        "revealed": {
+          ".validate": "!newData.exists() || newData.isBoolean()"
+        },
+        "gameSessionId": {
+          ".validate": "!newData.exists() || newData.isString()"
+        },
+        "gameSessionSeed": {
+          ".validate": "!newData.exists() || newData.isString()"
+        },
+        "createdAt": {
+          ".validate": "!newData.exists() || newData.isNumber()"
+        },
+        "finishedAt": {
+          ".validate": "!newData.exists() || newData.isNumber()"
+        },
+        "customGameData": {
+          ".validate": "!newData.exists() || newData.hasChildren(['title', 'rounds'])"
+        },
         "players": {
+          ".read": true,
+          ".write": true,
           "$playerId": {
-            ".validate": "newData.hasChildren(['playerId', 'name'])",
-            "playerId": { ".validate": "newData.isString()" },
-            "name": { ".validate": "newData.isString() && newData.val().length <= 30" }
+            ".read": true,
+            ".write": true,
+            ".validate": "!newData.exists() || (newData.hasChildren(['playerId', 'name']) && newData.child('playerId').val() == $playerId)",
+            "playerId": {
+              ".validate": "newData.isString()"
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30"
+            },
+            "score": {
+              ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+            },
+            "ready": {
+              ".validate": "!newData.exists() || newData.isBoolean()"
+            },
+            "isHost": {
+              ".validate": "!newData.exists() || newData.isBoolean()"
+            },
+            "joinedAt": {
+              ".validate": "!newData.exists() || newData.isNumber()"
+            },
+            "avatar": {
+              ".validate": "!newData.exists() || newData.isString()"
+            }
           }
         },
         "scores": {
-          "$playerId": { ".validate": "newData.isNumber()" }
+          ".read": true,
+          ".write": true,
+          "$playerId": {
+            ".read": true,
+            ".write": true,
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000)"
+          }
         },
         "answers": {
-          "$playerId": { ".validate": "newData.isString()" }
+          ".read": true,
+          ".write": true,
+          "$playerId": {
+            ".read": true,
+            ".write": true,
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 500) || (newData.isNumber()) || (newData.isBoolean()) || newData.hasChildren()"
+          }
+        },
+        "submittedPlayers": {
+          ".read": true,
+          ".write": true,
+          ".validate": "!newData.exists() || newData.hasChildren() || newData.isString()"
+        },
+        "gameSpecificState": {
+          ".read": true,
+          ".write": true,
+          ".validate": "!newData.exists() || newData.hasChildren()"
+        },
+        "private": {
+          "$playerId": {
+            ".read": true,
+            ".write": true,
+            ".validate": "!newData.exists() || newData.hasChildren()"
+          }
         }
       }
     },
@@ -31,13 +121,16 @@
       "$roomCode": {
         ".read": true,
         ".write": true,
-        ".validate": "newData.isString()"
+        ".validate": "newData.isString() && newData.val().length > 0"
       }
     },
     "reactions": {
       "$roomId": {
         ".read": true,
-        ".write": true
+        ".write": true,
+        "$reactionId": {
+          ".validate": "newData.hasChildren(['emoji', 'senderName', 'timestamp']) && newData.child('emoji').isString()"
+        }
       }
     },
     "challenges": {
@@ -45,11 +138,21 @@
         ".read": true,
         ".write": true,
         ".validate": "newData.hasChildren(['challengeId', 'gameId', 'creatorName', 'creatorScore', 'status'])",
-        "challengeId": { ".validate": "newData.isString() && newData.val().length <= 20" },
-        "gameId": { ".validate": "newData.isString()" },
-        "creatorName": { ".validate": "newData.isString() && newData.val().length <= 30" },
-        "creatorScore": { ".validate": "newData.isNumber()" },
-        "status": { ".validate": "newData.val() == 'pending' || newData.val() == 'completed' || newData.val() == 'expired'" }
+        "challengeId": {
+          ".validate": "newData.isString() && newData.val().length <= 30"
+        },
+        "gameId": {
+          ".validate": "newData.isString()"
+        },
+        "creatorName": {
+          ".validate": "newData.isString() && newData.val().length <= 30"
+        },
+        "creatorScore": {
+          ".validate": "newData.isNumber() && newData.val() >= 0"
+        },
+        "status": {
+          ".validate": "newData.val() == 'pending' || newData.val() == 'completed' || newData.val() == 'expired'"
+        }
       }
     },
     "ratings": {
@@ -64,23 +167,61 @@
     "presence": {
       "$playerKey": {
         ".read": true,
+        ".write": "!data.exists() || !newData.exists() || (newData.hasChildren(['playerId', 'name', 'status', 'lastSeen']) && newData.child('playerId').val() == $playerKey)",
+        ".validate": "newData.hasChildren(['playerId', 'name', 'status', 'lastSeen']) && newData.child('status').isString() && newData.child('lastSeen').isNumber()"
+      }
+    },
+    "users": {
+      ".read": true,
+      "$userKey": {
+        ".read": true,
         ".write": true,
-        ".validate": "newData.hasChildren(['playerId', 'name', 'status', 'lastSeen'])"
+        ".validate": "!newData.exists() || (newData.hasChildren(['userId', 'name', 'avatar', 'updatedAt']) && newData.child('userId').isString())"
+      }
+    },
+    "friends": {
+      ".read": true,
+      "$playerKey": {
+        ".read": true,
+        ".write": true,
+        "$friendKey": {
+          ".validate": "!newData.exists() || (newData.hasChildren(['name', 'addedAt']) && newData.child('name').isString())"
+        }
+      }
+    },
+    "friendRequests": {
+      ".read": true,
+      "$targetKey": {
+        ".read": true,
+        ".write": true,
+        "$reqId": {
+          ".validate": "!newData.exists() || (newData.hasChildren(['id', 'fromName', 'toName', 'timestamp']) && newData.child('id').isString())"
+        }
+      }
+    },
+    "friendInvites": {
+      ".read": true,
+      "$targetUserId": {
+        ".read": true,
+        ".write": true,
+        "$inviteId": {
+          ".validate": "!newData.exists() || (newData.hasChildren(['inviteId', 'type', 'fromUserId', 'fromName', 'toUserId', 'createdAt', 'expiresAt', 'status']) && newData.child('inviteId').isString())"
+        }
       }
     },
     "publicRooms": {
       ".read": true,
       "$roomId": {
         ".write": true,
-        ".validate": "newData.hasChildren(['roomId', 'roomCode', 'gameId', 'hostName'])"
+        ".validate": "!newData.exists() || (newData.hasChildren(['roomId', 'roomCode', 'gameId', 'hostName']) && newData.child('roomId').val() == $roomId)"
       }
     },
     "chats": {
       "$roomId": {
         ".read": true,
         "$msgId": {
-          ".write": true,
-          ".validate": "newData.hasChildren(['id', 'roomId', 'senderName', 'text', 'timestamp']) && newData.child('text').isString() && newData.child('text').val().length <= 200"
+          ".write": "!data.exists()",
+          ".validate": "newData.hasChildren(['id', 'roomId', 'senderName', 'text', 'timestamp']) && newData.child('text').isString() && newData.child('text').val().length <= 200 && newData.child('timestamp').isNumber()"
         }
       }
     },
@@ -88,8 +229,8 @@
       ".read": false,
       "$reportId": {
         ".read": false,
-        ".write": true,
-        ".validate": "newData.hasChildren(['id', 'targetPlayerId', 'reason', 'timestamp'])"
+        ".write": "!data.exists()",
+        ".validate": "newData.hasChildren(['id', 'targetPlayerId', 'reason', 'timestamp']) && newData.child('reason').isString() && newData.child('reason').val().length <= 500"
       }
     },
     "events": {
@@ -103,15 +244,15 @@
       ".read": false,
       "$logId": {
         ".read": false,
-        ".write": true,
-        ".validate": "newData.hasChildren(['id', 'targetPlayerName', 'action', 'reason'])"
+        ".write": "!data.exists()",
+        ".validate": "newData.hasChildren(['id', 'targetPlayerName', 'action', 'reason']) && newData.child('reason').isString() && newData.child('reason').val().length <= 500"
       }
     },
     "feedback": {
       ".read": false,
       "$feedbackId": {
         ".read": false,
-        ".write": true,
+        ".write": "!data.exists()",
         ".validate": "newData.hasChildren(['id', 'category', 'message', 'timestamp']) && newData.child('message').isString() && newData.child('message').val().length <= 1000"
       }
     }

@@ -1,26 +1,73 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Users, UserPlus, Search, Check, X, Shield, MessageCircle, Gamepad2, Sparkles, UserCheck, Clock, UserX } from 'lucide-react';
-import { friendService, FriendEntry, FriendRequest } from '../services/friendService';
+import { Users, UserPlus, Search, Gamepad2, Sparkles, UserCheck, Clock, UserX, Loader2, Mail, CheckCircle2, XCircle } from 'lucide-react';
+import { friendService, FriendEntry, FriendRequest, DuoUser } from '../services/friendService';
+import { inviteService, DuoPlayInvite } from '../services/inviteService';
 import { profileService, GuestProfile } from '../services/profileService';
-import { partyService } from '../services/partyService';
+import { getCanonicalUserId } from '../utils/identity';
+import { useRoomStore } from '../store/roomStore';
 import { analytics } from '../services/analyticsService';
 import { sound } from '../utils/sound';
 import { Button } from '../components/ui/Button';
+import { GameSelectorModal } from '../components/room/GameSelectorModal';
+import { GAME_DEFINITIONS } from '../games/gameDefinitions';
+import type { GameType } from '../types';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { debugTracer } from '../services/debugTracer';
 
 export function Friends() {
   const navigate = useNavigate();
   const [profile, setProfile] = useState<GuestProfile>(() => profileService.getProfile());
   const [friends, setFriends] = useState<FriendEntry[]>(() => friendService.getFriends());
   const [requests, setRequests] = useState<FriendRequest[]>(() => friendService.getFriendRequests());
+  const [invites, setInvites] = useState<DuoPlayInvite[]>(() => inviteService.getIncomingInvites());
   const [activeTab, setActiveTab] = useState<'list' | 'search' | 'requests'>('list');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchResult, setSearchResult] = useState<DuoUser | null>(null);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [isInviting, setIsInviting] = useState<Record<string, boolean>>({});
   const [sentRequests, setSentRequests] = useState<Record<string, boolean>>({});
+
+  const [isGameSelectorOpen, setIsGameSelectorOpen] = useState(false);
+  const [targetFriendForPlay, setTargetFriendForPlay] = useState<FriendEntry | null>(null);
+
+  const room = useRoomStore((state) => state.room);
+  const createRoom = useRoomStore((state) => state.createRoom);
+  const joinRoom = useRoomStore((state) => state.joinRoom);
 
   useEffect(() => {
     analytics.track('PAGE_VIEW' as any, { page: 'friends' });
+
+    // Register active user in user registry
+    friendService.registerUser(profile);
+
+    const canonicalMyId = getCanonicalUserId(profile.userId || profile.name || '');
+
+    // Initial fetch from remote
+    if (canonicalMyId) {
+      friendService.fetchRemoteFriends(canonicalMyId).then((list) => {
+        if (list && list.length > 0) setFriends(list);
+      });
+      friendService.fetchRemoteFriendRequests(canonicalMyId).then((reqList) => {
+        if (reqList) setRequests(reqList);
+      });
+      inviteService.fetchRemoteInvites(canonicalMyId).then((invList) => {
+        if (invList) setInvites(invList);
+      });
+    }
+
+    // Realtime subscriptions
+    const unsubFriends = friendService.subscribeFriends(canonicalMyId, (list) => {
+      setFriends(list);
+    });
+    const unsubRequests = friendService.subscribeFriendRequests(canonicalMyId, (reqList) => {
+      setRequests(reqList);
+    });
+    const unsubInvites = inviteService.subscribeInvites(canonicalMyId, (invList) => {
+      setInvites(invList);
+    });
 
     const handleFriendsUpdate = (e: any) => {
       setFriends(e.detail || friendService.getFriends());
@@ -28,73 +75,256 @@ export function Friends() {
     const handleRequestsUpdate = () => {
       setRequests(friendService.getFriendRequests());
     };
+    const handleInvitesUpdate = (e: any) => {
+      setInvites(e.detail || inviteService.getIncomingInvites());
+    };
 
     window.addEventListener('duoplay_friends_updated', handleFriendsUpdate);
     window.addEventListener('duoplay_notifications_updated', handleRequestsUpdate);
+    window.addEventListener('duoplay_invites_updated', handleInvitesUpdate);
 
     return () => {
+      unsubFriends();
+      unsubRequests();
+      unsubInvites();
       window.removeEventListener('duoplay_friends_updated', handleFriendsUpdate);
       window.removeEventListener('duoplay_notifications_updated', handleRequestsUpdate);
+      window.removeEventListener('duoplay_invites_updated', handleInvitesUpdate);
     };
-  }, []);
+  }, [profile.userId, profile.name]);
 
-  const handleSendRequest = (name: string) => {
-    if (!name.trim()) return;
-    const cleanName = name.trim();
+  useEffect(() => {
+    const myCanonicalId = getCanonicalUserId(profile.userId || profile.name || '');
+    console.log(`[FRIENDS_LIST_LOAD]
+currentUserId=${myCanonicalId}
+friendsCount=${friends.length}`);
 
-    if (cleanName.toLowerCase() === profile.name.toLowerCase()) {
+    friends.forEach((f) => {
+      console.log(`[FRIEND_LIST_ITEM]
+friendUserId=${f.userId}
+friendName=${f.name}
+source=friendService.subscribeFriends`);
+    });
+  }, [friends, profile.userId, profile.name]);
+
+  const handleSearch = async (queryToSearch: string) => {
+    const clean = queryToSearch.trim();
+    if (!clean) {
+      setSearchResult(null);
+      setHasSearched(false);
+      return;
+    }
+
+    setIsSearching(true);
+    try {
+      const found = await friendService.searchUser(clean);
+      setSearchResult(found);
+      setHasSearched(true);
+    } catch {
+      setSearchResult(null);
+      setHasSearched(true);
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const handleSendRequest = async (target: DuoUser) => {
+    if (!target || !target.name) return;
+
+    const myProfile = profileService.getProfile();
+    const myCanonicalId = getCanonicalUserId(myProfile.userId || myProfile.name || '');
+
+    console.log(`[FRIEND_ADD_CALLER]
+file=Friends.tsx
+function=handleSendRequest
+line=117
+caller=Friends.tsx:handleSendRequest
+fromUserId=${myCanonicalId}
+toUserId=${target.userId}
+fromName=${myProfile.name}
+toName=${target.name}`);
+
+    console.log(`[FRIEND_IDENTITY]
+device=${typeof navigator !== 'undefined' && navigator.userAgent.includes('Mobile') ? 'Mobile' : 'PC'}
+profileUserId=${myProfile.userId || 'none'}
+playerId=${useRoomStore.getState().playerId || 'none'}
+displayName=${myProfile.name}`);
+
+    if (target.name.toLowerCase() === (profile.name || '').toLowerCase() || target.userId === myCanonicalId) {
       toast.error('ไม่สามารถส่งคำขอเป็นเพื่อนให้ตัวเองได้');
       return;
     }
 
-    if (friends.some((f) => f.name.toLowerCase() === cleanName.toLowerCase())) {
+    if (friends.some((f) => f.userId === target.userId || f.name.toLowerCase() === target.name.toLowerCase())) {
       toast.error('คุณเป็นเพื่อนกับผู้เล่นนี้อยู่แล้ว');
       return;
     }
 
-    const success = friendService.sendFriendRequest(cleanName);
+    const success = await friendService.sendFriendRequest(target);
     if (success) {
-      setSentRequests((prev) => ({ ...prev, [cleanName]: true }));
-      analytics.track('FRIEND_REQUEST_SENT' as any, { targetPlayerName: cleanName });
+      setSentRequests((prev) => ({ ...prev, [target.userId]: true }));
+      analytics.track('FRIEND_REQUEST_SENT' as any, { targetPlayerName: target.name });
     }
   };
 
-  const handleAcceptRequest = (req: FriendRequest) => {
-    sound.playSuccess();
-    friendService.sendFriendRequest(req.fromName);
-    const updated = requests.filter((r) => r.id !== req.id);
-    setRequests(updated);
-    toast.success(`ยอมรับคำขอจาก ${req.fromName} เรียบร้อยแล้ว! 🎉`);
+  const handleAcceptRequest = async (req: FriendRequest) => {
+    await friendService.acceptFriendRequest(req);
     analytics.track('FRIEND_REQUEST_ACCEPTED' as any, { fromName: req.fromName });
   };
 
-  const handleRejectRequest = (reqId: string) => {
-    sound.playClick();
-    const updated = requests.filter((r) => r.id !== reqId);
-    setRequests(updated);
-    toast.success('ปฏิเสธคำขอเรียบร้อยแล้ว');
+  const handleRejectRequest = async (reqId: string) => {
+    await friendService.rejectFriendRequest(reqId);
   };
 
-  const handleRemoveFriend = (name: string) => {
+  const handleRemoveFriend = async (name: string) => {
     if (window.confirm(`คุณแน่ใจหรือไม่ว่าต้องการลบ "${name}" ออกจากรายชื่อเพื่อน?`)) {
-      friendService.removeFriend(name);
-      setFriends(friendService.getFriends());
+      await friendService.removeFriend(name);
       sound.playClick();
     }
   };
 
-  const handleInviteToParty = (friendName: string) => {
+  const handleInviteToParty = async (friend: FriendEntry) => {
     sound.playClick();
-    const party = partyService.getCurrentParty() || partyService.createParty();
-    toast.success(`ส่งคำเชิญเข้าปาร์ตี้ ${party.partyCode} ให้ ${friendName} แล้ว! 💌`);
-    analytics.track('PARTY_INVITE_SENT' as any, { friendName, partyCode: party.partyCode });
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[INVITE][1][CLICK] Action=Party friend=${friend.userId} (${friend.name})`);
+    }
+    setIsInviting((prev) => ({ ...prev, [`party_${friend.userId}`]: true }));
+
+    try {
+      let targetRoomCode = room?.roomCode;
+      let targetRoomId = room?.roomId;
+
+      // If sender is not in an active waiting room yet, create fresh party room
+      if (!targetRoomCode || !targetRoomId || room?.status !== 'waiting') {
+        const myName = (profile.name || 'ผู้เล่น').trim();
+        const created = await createRoom(myName, 'spin-picker');
+        if (created?.room) {
+          targetRoomCode = created.room.roomCode;
+          targetRoomId = created.room.roomId;
+        }
+      }
+
+      if (targetRoomCode) {
+        await inviteService.sendInvite({
+          type: 'party',
+          toUser: { userId: getCanonicalUserId(friend.userId || friend.name), name: friend.name },
+          roomId: targetRoomId,
+          roomCode: targetRoomCode,
+        });
+        navigate(`/room/${targetRoomCode}/lobby`);
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'ไม่สามารถส่งคำเชิญเข้าปาร์ตี้ได้');
+    } finally {
+      setIsInviting((prev) => ({ ...prev, [`party_${friend.userId}`]: false }));
+    }
   };
 
-  const handleInviteToRoom = (friendName: string) => {
+  const handleOpenPlayInviteModal = (friend: FriendEntry) => {
     sound.playClick();
-    navigate('/create');
-    toast.success(`เลือกเกมเพื่อสร้างห้องและชวน ${friendName} เล่นกัน! 🎮`);
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[INVITE][1][CLICK] Action=Play_OpenModal friend=${friend.userId} (${friend.name})`);
+    }
+    setTargetFriendForPlay(friend);
+    setIsGameSelectorOpen(true);
   };
+
+  const handleGameSelectedForPlay = async (gameId: GameType) => {
+    if (!targetFriendForPlay) return;
+    const friend = targetFriendForPlay;
+    setIsGameSelectorOpen(false);
+    sound.playClick();
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[INVITE][1][CLICK] Action=Play_GameChosen gameId=${gameId} friend=${friend.userId}`);
+    }
+    setIsInviting((prev) => ({ ...prev, [`play_${friend.userId}`]: true }));
+
+    try {
+      const selectedDef = GAME_DEFINITIONS.find((g) => g.id === gameId);
+      const gameName = selectedDef?.name || gameId;
+      const myName = (profile.name || 'ผู้เล่น').trim();
+
+      const created = await createRoom(myName, gameId);
+      if (created?.room) {
+        await inviteService.sendInvite({
+          type: 'play',
+          toUser: { userId: getCanonicalUserId(friend.userId || friend.name), name: friend.name },
+          roomId: created.room.roomId,
+          roomCode: created.room.roomCode,
+          gameId: gameId,
+          gameName: gameName,
+        });
+        navigate(`/room/${created.room.roomCode}/lobby`);
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'ไม่สามารถส่งคำเชิญเล่นเกมได้');
+    } finally {
+      setIsInviting((prev) => ({ ...prev, [`play_${friend.userId}`]: false }));
+      setTargetFriendForPlay(null);
+    }
+  };
+
+  const handleAcceptInvite = async (inv: DuoPlayInvite) => {
+    sound.playSuccess();
+    const result = await inviteService.acceptInvite(inv);
+    if (!result.success) return;
+
+    const targetIdentifier = inv.roomId || inv.roomCode;
+    if (targetIdentifier) {
+      const currentRoom = room;
+      console.log(`[INVITE_TARGET]
+inviteId=${inv.inviteId}
+invite.roomId=${inv.roomId || 'none'}
+invite.roomCode=${inv.roomCode || 'none'}
+currentRoomId=${currentRoom?.roomId || 'none'}
+currentRoomCode=${currentRoom?.roomCode || 'none'}`);
+
+      console.log(`[FRIEND_JOIN][BEFORE]
+currentRoomId=${currentRoom?.roomId || 'none'}
+currentRoomCode=${currentRoom?.roomCode || 'none'}
+currentRoomStatus=${currentRoom?.status || 'none'}
+targetInviteRoomId=${inv.roomId || 'none'}
+targetInviteRoomCode=${inv.roomCode || 'none'}`);
+
+      console.log(`[FRIEND_JOIN][JOIN_ARGUMENT]
+argument=${targetIdentifier}
+argumentType=${inv.roomId ? 'roomId' : 'roomCode'}`);
+
+      debugTracer.update({
+        currentRoomId: currentRoom?.roomId || 'none',
+        currentRoomCode: currentRoom?.roomCode || 'none',
+        targetRoomId: inv.roomId || 'none',
+        targetRoomCode: inv.roomCode || 'none',
+      });
+
+      try {
+        const myName = (profile.name || 'ผู้เล่น').trim();
+        const joinRes = await joinRoom(targetIdentifier, myName);
+        const codeToNav = joinRes?.room?.roomCode || inv.roomCode || targetIdentifier;
+
+        console.log(`[FRIEND_JOIN][AFTER]
+joinedRoomId=${joinRes?.room?.roomId}
+joinedRoomCode=${codeToNav}
+playerId=${joinRes?.playerId}`);
+
+        debugTracer.update({
+          joinedRoomId: joinRes?.room?.roomId,
+          joinedRoomCode: codeToNav,
+          playerId: joinRes?.playerId,
+        });
+
+        navigate(`/room/${codeToNav}/lobby`);
+      } catch (err: any) {
+        toast.error(err.message || 'ห้องนี้หมดอายุหรือถูกปิดแล้ว');
+      }
+    }
+  };
+
+  const handleDeclineInvite = async (inv: DuoPlayInvite) => {
+    await inviteService.declineInvite(inv);
+  };
+
+  const totalNotifications = requests.length + invites.length;
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8 pb-24">
@@ -108,7 +338,7 @@ export function Friends() {
             เพื่อนของฉัน (Friends)
           </h1>
           <p className="text-sm text-slate-500 font-medium mt-1">
-            เชื่อมต่อกับเพื่อน ดูสถานะออนไลน์ และชวนเข้าปาร์ตี้เล่นเกมด้วยกัน
+            เชื่อมต่อกับเพื่อน ดูสถานะออนไลน์ ชวนเข้าปาร์ตี้ และร่วมเล่นเกมแบบเรียลไทม์
           </p>
         </div>
 
@@ -129,7 +359,7 @@ export function Friends() {
             sound.playClick();
             setActiveTab('list');
           }}
-          className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-2 ${
+          className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
             activeTab === 'list'
               ? 'bg-white text-indigo-600 shadow-xs'
               : 'text-slate-500 hover:text-slate-700'
@@ -144,7 +374,7 @@ export function Friends() {
             sound.playClick();
             setActiveTab('search');
           }}
-          className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-2 ${
+          className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
             activeTab === 'search'
               ? 'bg-white text-indigo-600 shadow-xs'
               : 'text-slate-500 hover:text-slate-700'
@@ -159,7 +389,7 @@ export function Friends() {
             sound.playClick();
             setActiveTab('requests');
           }}
-          className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-2 relative ${
+          className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-2 relative cursor-pointer ${
             activeTab === 'requests'
               ? 'bg-white text-indigo-600 shadow-xs'
               : 'text-slate-500 hover:text-slate-700'
@@ -167,9 +397,9 @@ export function Friends() {
         >
           <UserPlus className="w-4 h-4" />
           คำขอ
-          {requests.length > 0 && (
+          {totalNotifications > 0 && (
             <span className="w-5 h-5 bg-pink-500 text-white rounded-full text-[10px] font-black flex items-center justify-center">
-              {requests.length}
+              {totalNotifications}
             </span>
           )}
         </button>
@@ -193,7 +423,7 @@ export function Friends() {
                 </div>
                 <h3 className="text-lg font-black text-slate-800 mb-2">ยังไม่มีเพื่อนในรายชื่อ</h3>
                 <p className="text-sm text-slate-500 max-w-sm mx-auto mb-6">
-                  ลองค้นหาชื่อเพื่อนหรือส่งคำขอเพื่อเพิ่มเพื่อนคนแรกของคุณ แล้วเริ่มเล่นเกมด้วยกัน!
+                  ลองค้นหาชื่อเพื่อนหรือส่งคำขอเพื่อเพิ่มเพื่อนคนแรกของคุณ แล้วเริ่มชวนเล่นเกมด้วยกัน!
                 </p>
                 <Button onClick={() => setActiveTab('search')} className="rounded-2xl">
                   <UserPlus className="w-4 h-4 mr-2" /> ค้นหาและเพิ่มเพื่อน
@@ -203,7 +433,7 @@ export function Friends() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {friends.map((friend) => (
                   <div
-                    key={friend.name}
+                    key={friend.userId || friend.name}
                     className="bg-white border border-slate-100 rounded-3xl p-5 shadow-xs flex flex-col justify-between gap-4 hover:border-indigo-100 transition-colors"
                   >
                     <div className="flex items-center justify-between">
@@ -240,7 +470,7 @@ export function Friends() {
 
                       <button
                         onClick={() => handleRemoveFriend(friend.name)}
-                        className="text-slate-300 hover:text-rose-500 p-2 rounded-xl transition-colors"
+                        className="text-slate-300 hover:text-rose-500 p-2 rounded-xl transition-colors cursor-pointer"
                         title="ลบเพื่อน"
                       >
                         <UserX className="w-4 h-4" />
@@ -250,16 +480,28 @@ export function Friends() {
                     {/* Action buttons */}
                     <div className="flex items-center gap-2 pt-2 border-t border-slate-50">
                       <button
-                        onClick={() => handleInviteToParty(friend.name)}
-                        className="flex-1 py-2 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-xl text-xs font-black transition-colors flex items-center justify-center gap-1.5"
+                        onClick={() => handleInviteToParty(friend)}
+                        disabled={isInviting[`party_${friend.userId}`]}
+                        className="flex-1 py-2.5 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-600 rounded-xl text-xs font-black transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
-                        <Sparkles className="w-3.5 h-3.5" /> ชวนเข้าปาร์ตี้
+                        {isInviting[`party_${friend.userId}`] ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        ชวนเข้าปาร์ตี้
                       </button>
                       <button
-                        onClick={() => handleInviteToRoom(friend.name)}
-                        className="flex-1 py-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-black transition-colors flex items-center justify-center gap-1.5"
+                        onClick={() => handleOpenPlayInviteModal(friend)}
+                        disabled={isInviting[`play_${friend.userId}`]}
+                        className="flex-1 py-2.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl text-xs font-black transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
-                        <Gamepad2 className="w-3.5 h-3.5" /> ชวนเล่นเกม
+                        {isInviting[`play_${friend.userId}`] ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Gamepad2 className="w-3.5 h-3.5" />
+                        )}
+                        ชวนเล่น
                       </button>
                     </div>
                   </div>
@@ -281,7 +523,7 @@ export function Friends() {
             {/* Search Input Box */}
             <div className="bg-white border border-slate-100 rounded-3xl p-6 shadow-xs">
               <label className="block text-sm font-black text-slate-800 mb-2">
-                🔍 ค้นหาและส่งคำขอเป็นเพื่อน
+                🔍 ค้นหาผู้ใช้ DuoPlay
               </label>
               <div className="flex gap-2">
                 <div className="relative flex-1">
@@ -289,31 +531,55 @@ export function Friends() {
                   <input
                     type="text"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && searchQuery.trim()) {
-                        handleSendRequest(searchQuery);
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      if (!e.target.value.trim()) {
+                        setSearchResult(null);
+                        setHasSearched(false);
                       }
                     }}
-                    placeholder="พิมพ์ชื่อของผู้เล่น เช่น เพื่อนสนิท, Ploy..."
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && searchQuery.trim()) {
+                        handleSearch(searchQuery);
+                      }
+                    }}
+                    placeholder="พิมพ์ชื่อของผู้เล่น เช่น Player_Bob..."
                     className="w-full pl-11 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold text-slate-900 focus:outline-hidden focus:border-indigo-500 focus:bg-white transition-all"
                   />
                 </div>
                 <Button
-                  onClick={() => handleSendRequest(searchQuery)}
-                  disabled={!searchQuery.trim()}
-                  className="rounded-2xl px-6 font-black"
+                  onClick={() => handleSearch(searchQuery)}
+                  disabled={!searchQuery.trim() || isSearching}
+                  className="rounded-2xl px-6 font-black cursor-pointer"
                 >
-                  <UserPlus className="w-4 h-4 mr-1.5" /> เพิ่มเพื่อน
+                  {isSearching ? (
+                    <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+                  ) : (
+                    <Search className="w-4 h-4 mr-1.5" />
+                  )}
+                  ค้นหา
                 </Button>
               </div>
               <p className="text-xs text-slate-400 font-medium mt-2">
-                พิมพ์ชื่อผู้เล่นเพื่อส่งคำขอเป็นเพื่อนทันที
+                ระบบจะค้นหาผู้เล่นที่มีบัญชีอยู่ใน DuoPlay เท่านั้น
               </p>
             </div>
 
-            {/* Quick Suggestions / Result */}
-            {searchQuery.trim() && (
+            {/* User Not Found State */}
+            {hasSearched && !searchResult && (
+              <div className="bg-white border border-slate-100 rounded-3xl p-8 text-center shadow-xs">
+                <div className="w-12 h-12 bg-rose-50 text-rose-500 rounded-2xl flex items-center justify-center mx-auto mb-3">
+                  <UserX className="w-6 h-6" />
+                </div>
+                <h4 className="text-base font-black text-slate-800 mb-1">ไม่พบผู้ใช้</h4>
+                <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                  ไม่พบบัญชีผู้เล่น &ldquo;{searchQuery}&rdquo; ในระบบ DuoPlay กรุณาตรวจสอบชื่อและลองใหม่อีกครั้ง
+                </p>
+              </div>
+            )}
+
+            {/* Real User Found Card */}
+            {searchResult && (
               <div className="bg-white border border-slate-100 rounded-3xl p-6 shadow-xs">
                 <h4 className="text-xs font-black text-slate-400 uppercase tracking-wider mb-4">
                   ผลการค้นหา
@@ -321,26 +587,31 @@ export function Friends() {
                 <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
                   <div className="flex items-center gap-3">
                     <span className="text-3xl p-2 bg-white rounded-xl shadow-xs border border-slate-100">
-                      🎮
+                      {searchResult.avatar || '🐼'}
                     </span>
                     <div>
-                      <div className="text-sm font-black text-slate-900">{searchQuery}</div>
-                      <div className="text-xs text-slate-500 font-medium">พร้อมรับคำขอเป็นเพื่อน</div>
+                      <div className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                        {searchResult.name}
+                        <span className="text-[10px] px-1.5 py-0.5 bg-amber-50 text-amber-700 font-bold rounded-md border border-amber-100">
+                          Lv.{searchResult.level || 1}
+                        </span>
+                      </div>
+                      <div className="text-xs text-indigo-600 font-bold">ผู้ใช้ DuoPlay</div>
                     </div>
                   </div>
 
-                  {friends.some((f) => f.name.toLowerCase() === searchQuery.trim().toLowerCase()) ? (
+                  {friends.some((f) => f.userId === searchResult.userId || f.name.toLowerCase() === searchResult.name.toLowerCase()) ? (
                     <span className="px-4 py-2 bg-emerald-50 text-emerald-600 rounded-xl text-xs font-black flex items-center gap-1 border border-emerald-100">
                       <UserCheck className="w-4 h-4" /> เป็นเพื่อนแล้ว
                     </span>
-                  ) : sentRequests[searchQuery.trim()] ? (
+                  ) : sentRequests[searchResult.userId] ? (
                     <span className="px-4 py-2 bg-indigo-50 text-indigo-600 rounded-xl text-xs font-black flex items-center gap-1 border border-indigo-100">
                       <Clock className="w-4 h-4" /> ส่งคำขอแล้ว
                     </span>
                   ) : (
                     <Button
-                      onClick={() => handleSendRequest(searchQuery)}
-                      className="rounded-xl text-xs font-black"
+                      onClick={() => handleSendRequest(searchResult)}
+                      className="rounded-xl text-xs font-black cursor-pointer"
                     >
                       <UserPlus className="w-4 h-4 mr-1" /> + เพิ่มเพื่อน
                     </Button>
@@ -362,12 +633,12 @@ export function Friends() {
           >
             {requests.length === 0 ? (
               <div className="bg-white border border-slate-100 rounded-3xl p-12 text-center shadow-xs">
-                <div className="w-16 h-16 bg-slate-50 text-slate-400 rounded-3xl flex items-center justify-center mx-auto mb-4">
+                <div className="w-16 h-16 bg-pink-50 text-pink-500 rounded-3xl flex items-center justify-center mx-auto mb-4">
                   <UserPlus className="w-8 h-8" />
                 </div>
-                <h3 className="text-lg font-black text-slate-800 mb-2">ไม่มีคำขอเป็นเพื่อนใหม่</h3>
-                <p className="text-sm text-slate-500 max-w-sm mx-auto">
-                  เมื่อมีผู้เล่นส่งคำขอเป็นเพื่อนมา คุณจะสามารถกดตอบรับหรือปฏิเสธได้ที่นี่
+                <h3 className="text-lg font-black text-slate-800 mb-1">ไม่มีคำขอเป็นเพื่อน</h3>
+                <p className="text-sm text-slate-500">
+                  เมื่อมีเพื่อนส่งคำขอมา จะแสดงรายการให้คุณยอมรับที่นี่
                 </p>
               </div>
             ) : (
@@ -375,30 +646,39 @@ export function Friends() {
                 {requests.map((req) => (
                   <div
                     key={req.id}
-                    className="bg-white border border-slate-100 rounded-2xl p-4 shadow-xs flex items-center justify-between gap-4"
+                    className="bg-white border border-slate-100 rounded-3xl p-5 shadow-xs flex items-center justify-between gap-4"
                   >
                     <div className="flex items-center gap-3">
-                      <span className="text-3xl p-2 bg-slate-50 rounded-xl border border-slate-100">
+                      <span className="text-3xl p-2 bg-slate-50 rounded-2xl block border border-slate-100">
                         {req.fromAvatar || '🐱'}
                       </span>
                       <div>
-                        <div className="text-sm font-black text-slate-900">{req.fromName}</div>
-                        <div className="text-xs text-slate-500 font-medium">ต้องการเป็นเพื่อนกับคุณ</div>
+                        <div className="text-base font-black text-slate-900 flex items-center gap-1.5">
+                          {req.fromName}
+                          <span className="text-[10px] px-1.5 py-0.5 bg-amber-50 text-amber-700 font-bold rounded-md border border-amber-100">
+                            Lv.{req.fromLevel || 1}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-400 font-medium">
+                          ส่งคำขอเมื่อ {new Date(req.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </div>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <button
+                      <Button
+                        size="sm"
                         onClick={() => handleAcceptRequest(req)}
-                        className="p-2 px-3 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl text-xs font-black transition-colors flex items-center gap-1 shadow-xs"
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black cursor-pointer"
                       >
-                        <Check className="w-4 h-4" /> ยอมรับ
-                      </button>
+                        <UserCheck className="w-4 h-4 mr-1" /> ยอมรับ
+                      </Button>
                       <button
                         onClick={() => handleRejectRequest(req.id)}
-                        className="p-2 px-3 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs font-black transition-colors flex items-center gap-1"
+                        className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+                        title="ปฏิเสธ"
                       >
-                        <X className="w-4 h-4" /> ปฏิเสธ
+                        <UserX className="w-5 h-5" />
                       </button>
                     </div>
                   </div>
@@ -408,6 +688,16 @@ export function Friends() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Game Selector Modal for Play Invite */}
+      <GameSelectorModal
+        isOpen={isGameSelectorOpen}
+        onClose={() => {
+          setIsGameSelectorOpen(false);
+          setTargetFriendForPlay(null);
+        }}
+        onSelectGame={handleGameSelectedForPlay}
+      />
     </div>
   );
 }

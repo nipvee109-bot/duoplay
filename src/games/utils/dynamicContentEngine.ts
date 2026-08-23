@@ -21,8 +21,11 @@ export interface UniversalRoundContent {
   contentId: string;
   question: string;
   options?: string[];
+  optionA?: string;
+  optionB?: string;
   answer?: string;
   hint?: string;
+  explanation?: string;
   metadata?: {
     contentType: ContentType;
     round: number;
@@ -397,8 +400,18 @@ export function generateQuizQuestion(
     id: q.id || `dyn-quiz-r${r}`,
     text: q.text,
     options: shuffledOptions,
+    optionA: q.optionA,
+    optionB: q.optionB,
     answer: q.answer,
     hint: q.hint,
+    explanation: q.explanation,
+    category: q.category,
+    variantId: q.variantId,
+    variantName: q.variantName,
+    difficulty: q.difficulty,
+    mode: q.mode,
+    timeLimit: q.timeLimit,
+    metadata: q.metadata,
   };
 }
 
@@ -767,8 +780,11 @@ export function getNextRoundContent(options: NextRoundContentOptions): Universal
     contentId: safeQuestion.id,
     question: safeQuestion.text,
     options: safeQuestion.options,
+    optionA: safeQuestion.optionA,
+    optionB: safeQuestion.optionB,
     answer: safeQuestion.answer,
     hint: safeQuestion.hint,
+    explanation: safeQuestion.explanation,
     metadata: {
       contentType: config.contentType,
       round,
@@ -778,6 +794,7 @@ export function getNextRoundContent(options: NextRoundContentOptions): Universal
       category: directorDecision.category,
       timeLimit: directorDecision.timeLimit,
       answerPattern: directorDecision.answerPattern,
+      ...(rawContent.metadata || {}),
     },
   };
 }
@@ -890,8 +907,11 @@ export function getNextSessionContent(
     id: roundContent.contentId,
     text: roundContent.question,
     options: roundContent.options,
+    optionA: roundContent.optionA,
+    optionB: roundContent.optionB,
     answer: roundContent.answer,
     hint: roundContent.hint,
+    explanation: roundContent.explanation,
     variantId: variant,
     variantName,
     category: meta?.category,

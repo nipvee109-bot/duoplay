@@ -38,8 +38,22 @@ export function PublicRooms() {
 
   useEffect(() => {
     fetchRooms();
-    const interval = setInterval(fetchRooms, 15000);
-    return () => clearInterval(interval);
+
+    const unsub = publicRoomService.subscribePublicRooms((data) => {
+      setRooms(data);
+      setLoading(false);
+    });
+
+    const handleLocalUpdate = () => {
+      fetchRooms();
+    };
+
+    window.addEventListener('duoplay_public_rooms_updated', handleLocalUpdate);
+
+    return () => {
+      unsub();
+      window.removeEventListener('duoplay_public_rooms_updated', handleLocalUpdate);
+    };
   }, []);
 
   const filteredRooms = rooms.filter((r) => {
@@ -55,12 +69,25 @@ export function PublicRooms() {
   const handleJoin = async (room: PublicRoomInfo) => {
     sound.playClick();
     const profile = profileService.getProfile();
+    const currentRoom = useRoomStore.getState().room;
+
+    console.log(`[PUBLIC_TARGET]
+clickedRoomId=${room.roomId}
+clickedRoomCode=${room.roomCode}
+currentRoomId=${currentRoom?.roomId || 'none'}`);
+    console.log(`[PUBLIC_ROOM][CLICK] roomId=${room.roomId} roomCode=${room.roomCode} hostName=${room.hostName}`);
 
     try {
-      await joinRoom(room.roomCode, profile.name || 'ผู้เล่น');
+      await joinRoom(room.roomId || room.roomCode, profile.name || 'ผู้เล่น');
       navigate(`/room/${room.roomCode}/lobby`);
     } catch (err: any) {
+      console.error('[PUBLIC_ROOM][JOIN_FAILED]', {
+        roomId: room.roomId,
+        roomCode: room.roomCode,
+        error: err.message,
+      });
       toast.error(err.message || 'ไม่สามารถเข้าร่วมห้องนี้ได้');
+      // DO NOT UNPUBLISH ROOM on client join errors. Room lifecycle is managed only by creator / server.
     }
   };
 

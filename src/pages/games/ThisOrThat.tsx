@@ -131,6 +131,31 @@ export function ThisOrThat() {
     );
   };
 
+  // Multi-tier robust option label resolution
+  const parseOptionFromText = (text: string, index: 0 | 1): string => {
+    if (text.includes(' vs ')) {
+      const parts = text.split(' vs ');
+      return parts[index]?.trim() || '';
+    }
+    if (text.includes(' หรือ ')) {
+      const parts = text.split(' หรือ ');
+      return parts[index]?.replace(/\?$/, '').trim() || '';
+    }
+    return '';
+  };
+
+  const optionAText =
+    currentQ.optionA ||
+    (currentQ.options && currentQ.options[0]) ||
+    parseOptionFromText(currentQ.text || '', 0) ||
+    'ตัวเลือก A';
+
+  const optionBText =
+    currentQ.optionB ||
+    (currentQ.options && currentQ.options[1]) ||
+    parseOptionFromText(currentQ.text || '', 1) ||
+    'ตัวเลือก B';
+
   return (
     <div className="flex flex-col h-full max-w-4xl mx-auto p-4 md:p-8 gap-6">
       <div className="flex flex-wrap justify-between items-center bg-white p-4 rounded-2xl shadow-sm border border-slate-100 gap-2">
@@ -165,8 +190,8 @@ export function ThisOrThat() {
 
       {currentQ && (
         <div className="flex flex-col md:flex-row gap-6 flex-1">
-          {renderOption('A', currentQ.optionA || 'ตัวเลือก A')}
-          {renderOption('B', currentQ.optionB || 'ตัวเลือก B')}
+          {renderOption('A', optionAText)}
+          {renderOption('B', optionBText)}
         </div>
       )}
 

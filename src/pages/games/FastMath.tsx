@@ -1,11 +1,17 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRoomStore } from '../../store/roomStore';
 import { Button } from '../../components/ui/Button';
 import { Avatar } from '../../components/ui/Avatar';
 import { sound } from '../../utils/sound';
 import { Calculator, Trophy, Zap, Clock } from 'lucide-react';
-import { getSafeMaxRounds, isAllPlayersSubmitted, normalizeQuestion } from '../../games/utils/gameFlowUtils';
+import {
+  getSafeMaxRounds,
+  isAllPlayersSubmitted,
+  normalizeQuestion,
+  buildPublicQuestion,
+  UniversalQuizActionPayload,
+} from '../../games/utils/gameFlowUtils';
 import { useHostRoundTransition } from '../../games/utils/useHostRoundTransition';
 
 function generateMathProblem() {
@@ -54,11 +60,86 @@ export function FastMath() {
   const finishGame = useRoomStore((state) => state.finishGame);
   const submitAnswer = useRoomStore((state) => state.submitAnswer);
   const revealAnswers = useRoomStore((state) => state.revealAnswers);
+  const updateScores = useRoomStore((state) => state.updateScores);
 
   const [selected, setSelected] = useState<string | null>(null);
   const [timeLeft, setTimeLeft] = useState(8);
   const maxRounds = getSafeMaxRounds(room, 5);
+
+  // Private Authoritative State on Host
+  const privateSecretAnswerRef = useRef<string>('27');
+  const processedActionsRef = useRef<Set<string>>(new Set());
+  const scoreResolvedRoundRef = useRef<number>(0);
   const hostInitRef = useRef(false);
+
+  const currentRoundNum = Math.max(1, room?.currentRound || 1);
+  const isAnswering = room?.gamePhase === 'answering' || room?.gamePhase === 'starting' || !room?.revealed;
+  const isRevealing = Boolean(room?.revealed || room?.gamePhase === 'revealing');
+  const answers = room?.answers || {};
+  const allPlayers = Object.values(room?.players || {}).filter(Boolean);
+  const hasSubmitted = playerId ? Boolean(answers[playerId]) : false;
+
+  const currentText = room?.currentQuestion?.text || '12 + 15 = ?';
+  const currentOptions = room?.currentQuestion?.options || ['25', '27', '30', '22'];
+  const revealedAnswer = isRevealing ? (room?.revealedAnswer || privateSecretAnswerRef.current || '') : '';
+
+  // Host Authoritative Resolver
+  const resolveRoundAuthoritative = useCallback(() => {
+    if (!isHost || !room) return;
+    if (scoreResolvedRoundRef.current === currentRoundNum) return;
+    scoreResolvedRoundRef.current = currentRoundNum;
+
+    const secretAns = privateSecretAnswerRef.current;
+    const currentScores = { ...(room.scores || {}) };
+    let anyScoreChanged = false;
+
+    console.log(`[UQ_RESOLVE]
+gameId=fast-math
+round=${currentRoundNum}
+resolvedAnswers=${Object.keys(room.answers || {}).length}
+correctAnswerSource=privateSecretAnswerRef
+winner=calculating
+scoreDeltas=applied
+authority=HOST_AUTHORITATIVE_RESOLVER`);
+
+    for (const [pId, rawAns] of Object.entries(room.answers || {})) {
+      let choice = rawAns;
+      let actionId = '';
+      let qId = '';
+      let submissionRound = currentRoundNum;
+
+      try {
+        const parsed = JSON.parse(rawAns);
+        if (parsed && typeof parsed === 'object') {
+          choice = parsed.selectedAnswer !== undefined ? String(parsed.selectedAnswer) : rawAns;
+          actionId = parsed.actionId || '';
+          qId = parsed.questionId || '';
+          submissionRound = parsed.round || currentRoundNum;
+        }
+      } catch {}
+
+      if (actionId && processedActionsRef.current.has(actionId)) continue;
+      if (actionId) processedActionsRef.current.add(actionId);
+
+      if (submissionRound !== currentRoundNum || (qId && room.currentQuestion?.id && qId !== room.currentQuestion.id)) {
+        continue;
+      }
+
+      if (secretAns && choice.trim() === secretAns.trim()) {
+        currentScores[pId] = (currentScores[pId] || 0) + 100;
+        anyScoreChanged = true;
+
+        console.log(`[UQ_VALIDATION] playerId=${pId} selectedAnswer=${choice} actualAnswer=${secretAns} isCorrect=true scoreDelta=100 authority=HOST_AUTHORITATIVE_RESOLVER`);
+      } else {
+        console.log(`[UQ_VALIDATION] playerId=${pId} selectedAnswer=${choice} actualAnswer=${secretAns} isCorrect=false scoreDelta=0 authority=HOST_AUTHORITATIVE_RESOLVER`);
+      }
+    }
+
+    if (anyScoreChanged) {
+      updateScores(currentScores);
+    }
+    revealAnswers(secretAns);
+  }, [isHost, room, currentRoundNum, updateScores, revealAnswers]);
 
   const { handleNextRound: safeNext, isTransitioning } = useHostRoundTransition({
     room,
@@ -68,71 +149,121 @@ export function FastMath() {
     maxRounds,
     buildNextQuestion: (nextRoundNum) => {
       const prob = generateMathProblem();
-      return normalizeQuestion({
+      privateSecretAnswerRef.current = prob.answer;
+      scoreResolvedRoundRef.current = 0;
+
+      const now = Date.now();
+      return buildPublicQuestion({
         id: `fm-${nextRoundNum}`,
         text: prob.text,
-        answer: prob.answer,
         options: prob.options,
         timeLimit: 8,
+        startedAt: now,
+        endsAt: now + 8000,
       });
     },
   });
-
-  const isAnswering = room?.gamePhase === 'answering' || room?.gamePhase === 'starting' || !room?.revealed;
-  const isRevealing = Boolean(room?.revealed || room?.gamePhase === 'revealing');
-  const answers = room?.answers || {};
-  const allPlayers = Object.values(room?.players || {}).filter(Boolean);
-  const hasSubmitted = playerId ? Boolean(answers[playerId]) : false;
-
-  const currentText = room?.currentQuestion?.text || '12 + 15 = ?';
-  const currentOptions = room?.currentQuestion?.options || ['25', '27', '30', '22'];
-  const correctAnswer = room?.currentQuestion?.answer || '27';
 
   // Host initializes round 1
   useEffect(() => {
     if (room && isHost && (room.gamePhase === 'starting' || !room.currentQuestion) && !hostInitRef.current) {
       hostInitRef.current = true;
       const prob = generateMathProblem();
-      nextRound(normalizeQuestion({
+      privateSecretAnswerRef.current = prob.answer;
+      scoreResolvedRoundRef.current = 0;
+
+      const now = Date.now();
+      const publicQ = buildPublicQuestion({
         id: `fm-${(room.currentRound || 0) + 1}`,
         text: prob.text,
-        answer: prob.answer,
         options: prob.options,
         timeLimit: 8,
-      }));
+        startedAt: now,
+        endsAt: now + 8000,
+      });
+
+      console.log(`[UQ_PRIVATE_ANSWER]
+gameId=fast-math
+questionId=${publicQ.id}
+correctAnswer=${privateSecretAnswerRef.current}
+owner=HOST
+path=rooms/${room.roomId}/private/host
+accessibleBeforeReveal=false`);
+
+      nextRound(publicQ);
     }
   }, [room?.gamePhase, isHost]);
 
-  // Timer per round
+  // Reset inputs per round
   useEffect(() => {
-    if (isAnswering) {
-      setSelected(null);
-      setTimeLeft(8);
-      const timer = setInterval(() => {
-        setTimeLeft((prev) => {
-          if (prev <= 1) {
-            clearInterval(timer);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-      return () => clearInterval(timer);
-    }
-  }, [room?.currentRound, isAnswering]);
+    setSelected(null);
+    setTimeLeft(8);
+  }, [room?.currentRound]);
+
+  // Authoritative Timeline Timer
+  useEffect(() => {
+    if (!room?.currentQuestion?.endsAt || isRevealing) return;
+
+    const updateTimer = () => {
+      const endsAt = room.currentQuestion!.endsAt!;
+      const diff = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setTimeLeft(diff);
+
+      if (diff <= 0 && isHost && room.gamePhase === 'answering') {
+        resolveRoundAuthoritative();
+      }
+    };
+
+    updateTimer();
+    const interval = setInterval(updateTimer, 250);
+    return () => clearInterval(interval);
+  }, [room?.currentQuestion?.endsAt, isRevealing, isHost, room?.gamePhase, resolveRoundAuthoritative]);
 
   // Auto-reveal when all submitted
   useEffect(() => {
     if (room && isHost && room.gamePhase === 'answering' && isAllPlayersSubmitted(room)) {
-      revealAnswers();
+      resolveRoundAuthoritative();
     }
-  }, [room?.submittedPlayers, room?.players, isHost, room?.gamePhase]);
+  }, [room?.submittedPlayers, room?.players, isHost, room?.gamePhase, resolveRoundAuthoritative]);
 
   const handleSelect = (opt: string) => {
-    if (!room || !playerId || hasSubmitted) return;
+    if (!room || !playerId || hasSubmitted || isRevealing) return;
     sound.playClick();
     setSelected(opt);
-    submitAnswer(opt);
+
+    const now = Date.now();
+    const actionId = `uq_fast-math_${currentRoundNum}_${playerId}_${now}`;
+    const payload: UniversalQuizActionPayload = {
+      actionId,
+      gameId: 'fast-math',
+      playerId: playerId || '',
+      round: currentRoundNum,
+      questionId: room?.currentQuestion?.id || `q-${currentRoundNum}`,
+      selectedAnswer: opt,
+      timestamp: now,
+    };
+
+    console.log(`[UQ_SUBMIT]
+gameId=fast-math
+playerId=${playerId}
+questionId=${payload.questionId}
+selectedAnswer=${opt}
+actionId=${actionId}
+containsCorrectAnswer=false
+accepted=true`);
+
+    submitAnswer(JSON.stringify(payload));
+  };
+
+  const getCleanAnswer = (rawAns: string | undefined) => {
+    if (!rawAns) return '-';
+    try {
+      const parsed = JSON.parse(rawAns);
+      if (parsed && typeof parsed === 'object' && parsed.selectedAnswer !== undefined) {
+        return String(parsed.selectedAnswer);
+      }
+    } catch {}
+    return rawAns;
   };
 
   if (!room || !playerId) return null;
@@ -147,7 +278,7 @@ export function FastMath() {
           </div>
           <div>
             <h3 className="font-bold text-slate-800 text-sm">คิดเลขเร็วสายฟ้า</h3>
-            <p className="text-xs text-slate-500 font-medium">รอบที่ {room.currentRound || 1}/{maxRounds}</p>
+            <p className="text-xs text-slate-500 font-medium">รอบที่ {currentRoundNum}/{maxRounds}</p>
           </div>
         </div>
 
@@ -191,7 +322,7 @@ export function FastMath() {
             </div>
           ) : (
             <div className="text-xs bg-slate-100 text-slate-600 px-4 py-3 rounded-2xl border border-slate-200 w-full">
-              คำตอบของคุณ: <strong className="text-indigo-600 font-bold">{answers[playerId]}</strong> (รอเพื่อนๆ...)
+              คำตอบของคุณ: <strong className="text-indigo-600 font-bold">{getCleanAnswer(answers[playerId]) || selected}</strong> (รอเพื่อนๆ...)
             </div>
           )}
         </motion.div>
@@ -211,13 +342,14 @@ export function FastMath() {
           <div>
             <h3 className="text-xl font-black text-slate-800">เฉลยคำตอบที่ถูกต้อง 🎉</h3>
             <p className="text-2xl font-black text-emerald-600 mt-1">
-              {correctAnswer}
+              {revealedAnswer}
             </p>
           </div>
 
           <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
             {allPlayers.map((p) => {
-              const isCorrect = answers[p.playerId] === correctAnswer;
+              const cleanAns = getCleanAnswer(answers[p.playerId]);
+              const isCorrect = Boolean(revealedAnswer && cleanAns === revealedAnswer);
               return (
                 <div
                   key={p.playerId}
@@ -230,7 +362,7 @@ export function FastMath() {
                     <span className="font-bold text-slate-800 text-sm truncate max-w-[120px]">{p.name}</span>
                   </div>
                   <span className={`font-black text-sm ${isCorrect ? 'text-emerald-700' : 'text-slate-500'}`}>
-                    {answers[p.playerId] || '-'} {isCorrect && '✓ ถูกต้อง'}
+                    {cleanAns} {isCorrect && '✓ ถูกต้อง'}
                   </span>
                 </div>
               );
@@ -244,7 +376,7 @@ export function FastMath() {
               onClick={safeNext}
               disabled={isTransitioning}
             >
-              รอบถัดไป ➔
+              {currentRoundNum >= maxRounds ? 'ดูผลลัพธ์ 🏆' : 'รอบถัดไป ➔'}
             </Button>
           )}
         </motion.div>

@@ -1,0 +1,8 @@
+{
+  "database": [
+    {
+      "instance": "time-banana-default-rtdb",
+      "rules": "database.rules.json"
+    }
+  ]
+}

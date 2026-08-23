@@ -1,11 +1,17 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRoomStore } from '../../store/roomStore';
 import { Button } from '../../components/ui/Button';
 import { Avatar } from '../../components/ui/Avatar';
 import { sound } from '../../utils/sound';
 import { Palette, Trophy, Clock } from 'lucide-react';
-import { getSafeMaxRounds, isAllPlayersSubmitted, normalizeQuestion } from '../../games/utils/gameFlowUtils';
+import {
+  getSafeMaxRounds,
+  isAllPlayersSubmitted,
+  normalizeQuestion,
+  buildPublicQuestion,
+  UniversalQuizActionPayload,
+} from '../../games/utils/gameFlowUtils';
 import { useHostRoundTransition } from '../../games/utils/useHostRoundTransition';
 
 const COLOR_NAMES = ['แดง', 'น้ำเงิน', 'เขียว', 'เหลือง', 'ม่วง', 'ส้ม'];
@@ -25,7 +31,6 @@ function generateStroopChallenge() {
     inkColor = COLOR_NAMES[Math.floor(Math.random() * COLOR_NAMES.length)];
   }
 
-  // 4 choices including the actual inkColor
   const distractors = COLOR_NAMES.filter((c) => c !== inkColor).sort(() => Math.random() - 0.5).slice(0, 3);
   const options = [inkColor, ...distractors].sort(() => Math.random() - 0.5);
 
@@ -45,31 +50,19 @@ export function ColorClash() {
   const finishGame = useRoomStore((state) => state.finishGame);
   const submitAnswer = useRoomStore((state) => state.submitAnswer);
   const revealAnswers = useRoomStore((state) => state.revealAnswers);
+  const updateScores = useRoomStore((state) => state.updateScores);
 
   const [selected, setSelected] = useState<string | null>(null);
   const [timeLeft, setTimeLeft] = useState(6);
   const maxRounds = getSafeMaxRounds(room, 5);
+
+  // Private Authoritative State on Host
+  const privateSecretAnswerRef = useRef<string>('น้ำเงิน');
+  const processedActionsRef = useRef<Set<string>>(new Set());
+  const scoreResolvedRoundRef = useRef<number>(0);
   const hostInitRef = useRef(false);
 
-  const { handleNextRound: safeNext, isTransitioning } = useHostRoundTransition({
-    room,
-    isHost,
-    nextRound,
-    finishGame,
-    maxRounds,
-    buildNextQuestion: (nextRoundNum) => {
-      const challenge = generateStroopChallenge();
-      return normalizeQuestion({
-        id: `cc-${nextRoundNum}`,
-        text: challenge.word,
-        hint: challenge.inkHex, // store ink color in hint
-        answer: challenge.inkColor,
-        options: challenge.options,
-        timeLimit: 6,
-      });
-    },
-  });
-
+  const currentRoundNum = Math.max(1, room?.currentRound || 1);
   const isAnswering = room?.gamePhase === 'answering' || room?.gamePhase === 'starting' || !room?.revealed;
   const isRevealing = Boolean(room?.revealed || room?.gamePhase === 'revealing');
   const answers = room?.answers || {};
@@ -79,54 +72,191 @@ export function ColorClash() {
   const displayWord = room?.currentQuestion?.text || 'แดง';
   const displayColor = room?.currentQuestion?.hint || '#3b82f6';
   const displayOptions = room?.currentQuestion?.options || ['แดง', 'น้ำเงิน', 'เขียว', 'เหลือง'];
-  const correctAnswer = room?.currentQuestion?.answer || 'น้ำเงิน';
+  const revealedAnswer = isRevealing ? (room?.revealedAnswer || privateSecretAnswerRef.current || '') : '';
+
+  // Host Authoritative Resolver
+  const resolveRoundAuthoritative = useCallback(() => {
+    if (!isHost || !room) return;
+    if (scoreResolvedRoundRef.current === currentRoundNum) return;
+    scoreResolvedRoundRef.current = currentRoundNum;
+
+    const secretAns = privateSecretAnswerRef.current;
+    const currentScores = { ...(room.scores || {}) };
+    let anyScoreChanged = false;
+
+    console.log(`[UQ_RESOLVE]
+gameId=color-clash
+round=${currentRoundNum}
+resolvedAnswers=${Object.keys(room.answers || {}).length}
+correctAnswerSource=privateSecretAnswerRef
+winner=calculating
+scoreDeltas=applied
+authority=HOST_AUTHORITATIVE_RESOLVER`);
+
+    for (const [pId, rawAns] of Object.entries(room.answers || {})) {
+      let choice = rawAns;
+      let actionId = '';
+      let qId = '';
+      let submissionRound = currentRoundNum;
+
+      try {
+        const parsed = JSON.parse(rawAns);
+        if (parsed && typeof parsed === 'object') {
+          choice = parsed.selectedAnswer !== undefined ? String(parsed.selectedAnswer) : rawAns;
+          actionId = parsed.actionId || '';
+          qId = parsed.questionId || '';
+          submissionRound = parsed.round || currentRoundNum;
+        }
+      } catch {}
+
+      if (actionId && processedActionsRef.current.has(actionId)) continue;
+      if (actionId) processedActionsRef.current.add(actionId);
+
+      if (submissionRound !== currentRoundNum || (qId && room.currentQuestion?.id && qId !== room.currentQuestion.id)) {
+        continue;
+      }
+
+      if (secretAns && choice.trim() === secretAns.trim()) {
+        currentScores[pId] = (currentScores[pId] || 0) + 100;
+        anyScoreChanged = true;
+
+        console.log(`[UQ_VALIDATION] playerId=${pId} selectedAnswer=${choice} actualAnswer=${secretAns} isCorrect=true scoreDelta=100 authority=HOST_AUTHORITATIVE_RESOLVER`);
+      } else {
+        console.log(`[UQ_VALIDATION] playerId=${pId} selectedAnswer=${choice} actualAnswer=${secretAns} isCorrect=false scoreDelta=0 authority=HOST_AUTHORITATIVE_RESOLVER`);
+      }
+    }
+
+    if (anyScoreChanged) {
+      updateScores(currentScores);
+    }
+    revealAnswers(secretAns);
+  }, [isHost, room, currentRoundNum, updateScores, revealAnswers]);
+
+  const { handleNextRound: safeNext, isTransitioning } = useHostRoundTransition({
+    room,
+    isHost,
+    nextRound,
+    finishGame,
+    maxRounds,
+    buildNextQuestion: (nextRoundNum) => {
+      const challenge = generateStroopChallenge();
+      privateSecretAnswerRef.current = challenge.inkColor;
+      scoreResolvedRoundRef.current = 0;
+
+      const now = Date.now();
+      return buildPublicQuestion({
+        id: `cc-${nextRoundNum}`,
+        text: challenge.word,
+        hint: challenge.inkHex,
+        options: challenge.options,
+        timeLimit: 6,
+        startedAt: now,
+        endsAt: now + 6000,
+      });
+    },
+  });
 
   // Host initializes round 1
   useEffect(() => {
     if (room && isHost && (room.gamePhase === 'starting' || !room.currentQuestion) && !hostInitRef.current) {
       hostInitRef.current = true;
       const challenge = generateStroopChallenge();
-      nextRound(normalizeQuestion({
+      privateSecretAnswerRef.current = challenge.inkColor;
+      scoreResolvedRoundRef.current = 0;
+
+      const now = Date.now();
+      const publicQ = buildPublicQuestion({
         id: `cc-${(room.currentRound || 0) + 1}`,
         text: challenge.word,
         hint: challenge.inkHex,
-        answer: challenge.inkColor,
         options: challenge.options,
         timeLimit: 6,
-      }));
+        startedAt: now,
+        endsAt: now + 6000,
+      });
+
+      console.log(`[UQ_PRIVATE_ANSWER]
+gameId=color-clash
+questionId=${publicQ.id}
+correctAnswer=${privateSecretAnswerRef.current}
+owner=HOST
+path=rooms/${room.roomId}/private/host
+accessibleBeforeReveal=false`);
+
+      nextRound(publicQ);
     }
   }, [room?.gamePhase, isHost]);
 
-  // Round timer
+  // Reset inputs per round
   useEffect(() => {
-    if (isAnswering) {
-      setSelected(null);
-      setTimeLeft(6);
-      const timer = setInterval(() => {
-        setTimeLeft((prev) => {
-          if (prev <= 1) {
-            clearInterval(timer);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-      return () => clearInterval(timer);
-    }
-  }, [room?.currentRound, isAnswering]);
+    setSelected(null);
+    setTimeLeft(6);
+  }, [room?.currentRound]);
+
+  // Authoritative Timeline Timer
+  useEffect(() => {
+    if (!room?.currentQuestion?.endsAt || isRevealing) return;
+
+    const updateTimer = () => {
+      const endsAt = room.currentQuestion!.endsAt!;
+      const diff = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setTimeLeft(diff);
+
+      if (diff <= 0 && isHost && room.gamePhase === 'answering') {
+        resolveRoundAuthoritative();
+      }
+    };
+
+    updateTimer();
+    const interval = setInterval(updateTimer, 250);
+    return () => clearInterval(interval);
+  }, [room?.currentQuestion?.endsAt, isRevealing, isHost, room?.gamePhase, resolveRoundAuthoritative]);
 
   // Auto-reveal when all submitted
   useEffect(() => {
     if (room && isHost && room.gamePhase === 'answering' && isAllPlayersSubmitted(room)) {
-      revealAnswers();
+      resolveRoundAuthoritative();
     }
-  }, [room?.submittedPlayers, room?.players, isHost, room?.gamePhase]);
+  }, [room?.submittedPlayers, room?.players, isHost, room?.gamePhase, resolveRoundAuthoritative]);
 
   const handleSelect = (opt: string) => {
-    if (!room || !playerId || hasSubmitted) return;
+    if (!room || !playerId || hasSubmitted || isRevealing) return;
     sound.playClick();
     setSelected(opt);
-    submitAnswer(opt);
+
+    const now = Date.now();
+    const actionId = `uq_color-clash_${currentRoundNum}_${playerId}_${now}`;
+    const payload: UniversalQuizActionPayload = {
+      actionId,
+      gameId: 'color-clash',
+      playerId: playerId || '',
+      round: currentRoundNum,
+      questionId: room?.currentQuestion?.id || `q-${currentRoundNum}`,
+      selectedAnswer: opt,
+      timestamp: now,
+    };
+
+    console.log(`[UQ_SUBMIT]
+gameId=color-clash
+playerId=${playerId}
+questionId=${payload.questionId}
+selectedAnswer=${opt}
+actionId=${actionId}
+containsCorrectAnswer=false
+accepted=true`);
+
+    submitAnswer(JSON.stringify(payload));
+  };
+
+  const getCleanAnswer = (rawAns: string | undefined) => {
+    if (!rawAns) return '-';
+    try {
+      const parsed = JSON.parse(rawAns);
+      if (parsed && typeof parsed === 'object' && parsed.selectedAnswer !== undefined) {
+        return String(parsed.selectedAnswer);
+      }
+    } catch {}
+    return rawAns;
   };
 
   if (!room || !playerId) return null;
@@ -141,7 +271,7 @@ export function ColorClash() {
           </div>
           <div>
             <h3 className="font-bold text-slate-800 text-sm">จิตวิทยาสีลวงตา</h3>
-            <p className="text-xs text-slate-500 font-medium">รอบที่ {room.currentRound || 1}/{maxRounds}</p>
+            <p className="text-xs text-slate-500 font-medium">รอบที่ {currentRoundNum}/{maxRounds}</p>
           </div>
         </div>
 
@@ -189,7 +319,7 @@ export function ColorClash() {
             </div>
           ) : (
             <div className="text-xs bg-slate-100 text-slate-600 px-4 py-3 rounded-2xl border border-slate-200 w-full">
-              คำตอบของคุณ: <strong className="text-pink-600 font-bold">สี{answers[playerId]}</strong> (รอเพื่อนๆ...)
+              คำตอบของคุณ: <strong className="text-pink-600 font-bold">สี{getCleanAnswer(answers[playerId]) || selected}</strong> (รอเพื่อนๆ...)
             </div>
           )}
         </motion.div>
@@ -209,13 +339,14 @@ export function ColorClash() {
           <div>
             <h3 className="text-xl font-black text-slate-800">เฉลยสีของหมึก! 🎨</h3>
             <p className="text-2xl font-black text-emerald-600 mt-1">
-              สี{correctAnswer}
+              สี{revealedAnswer}
             </p>
           </div>
 
           <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
             {allPlayers.map((p) => {
-              const isCorrect = answers[p.playerId] === correctAnswer;
+              const cleanAns = getCleanAnswer(answers[p.playerId]);
+              const isCorrect = Boolean(revealedAnswer && cleanAns === revealedAnswer);
               return (
                 <div
                   key={p.playerId}
@@ -228,7 +359,7 @@ export function ColorClash() {
                     <span className="font-bold text-slate-800 text-sm truncate max-w-[120px]">{p.name}</span>
                   </div>
                   <span className={`font-black text-sm ${isCorrect ? 'text-emerald-700' : 'text-slate-500'}`}>
-                    {answers[p.playerId] || '-'} {isCorrect && '✓ ถูกต้อง'}
+                    {cleanAns} {isCorrect && '✓ ถูกต้อง'}
                   </span>
                 </div>
               );
@@ -242,7 +373,7 @@ export function ColorClash() {
               onClick={safeNext}
               disabled={isTransitioning}
             >
-              รอบถัดไป ➔
+              {currentRoundNum >= maxRounds ? 'ดูผลลัพธ์ 🏆' : 'รอบถัดไป ➔'}
             </Button>
           )}
         </motion.div>

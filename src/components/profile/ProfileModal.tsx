@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { profileService, AVATAR_OPTIONS, GuestProfile } from '../../services/profileService';
+import { useRoomStore } from '../../store/roomStore';
 import { Button } from '../ui/Button';
 import { sound } from '../../utils/sound';
 import { User, Trophy, Flame, Gamepad2, X, Check, Sparkles } from 'lucide-react';
@@ -19,6 +20,7 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
   const [avatar, setAvatar] = useState(profile.avatar);
   const [showAchievements, setShowAchievements] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const updatePlayerName = useRoomStore((state) => state.updatePlayerName);
 
   useEffect(() => {
     if (isOpen) {
@@ -44,6 +46,7 @@ export function ProfileModal({ isOpen, onClose }: ProfileModalProps) {
       name: cleanName,
       avatar,
     });
+    updatePlayerName(cleanName);
     setProfile(updated);
     toast.success('บันทึกโปรไฟล์เรียบร้อยแล้ว!');
     onClose();

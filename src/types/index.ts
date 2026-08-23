@@ -68,6 +68,9 @@ export type GameType =
   | 'puzzle-relay'
   | 'bluff-master-2'
   | 'code-breaker'
+  | 'turbo-race'
+  | 'battle-arena'
+  | 'mini-golf'
   | (string & {});
 
 export type RoomStatus = 'waiting' | 'playing' | 'finished';
@@ -134,6 +137,8 @@ export interface Room {
   scoreMode?: 'per_game' | 'party_total';
   partyScores?: Record<string, number>;
   gameHistory?: GameHistoryRecord[];
+  revealedAnswer?: string;
+  gameSpecificState?: Record<string, any>;
 }
 
 export interface GameHistoryRecord {
@@ -163,12 +168,16 @@ export interface Question {
   optionB?: string;
   options?: string[];
   hint?: string;
+  explanation?: string;
   answer?: string;
+  revealedAnswer?: string;
   variantId?: string;
   variantName?: string;
   difficulty?: 'easy' | 'medium' | 'hard' | 'normal';
   mode?: string;
   timeLimit?: number;
+  startedAt?: number;
+  endsAt?: number;
   metadata?: Record<string, any>;
 }
 

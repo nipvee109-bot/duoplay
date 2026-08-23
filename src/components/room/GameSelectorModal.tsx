@@ -83,7 +83,7 @@ export function GameSelectorModal({
               <div>
                 <h3 className="font-black text-slate-800 text-lg">เลือกเกมใหม่ในห้อง</h3>
                 <p className="text-xs text-slate-500 font-medium">
-                  เปลี่ยนเกมได้ทันทีโดยไม่ต้องสร้างห้องใหม่ (64 เกมพร้อมเล่น)
+                  เปลี่ยนเกมได้ทันทีโดยไม่ต้องสร้างห้องใหม่ ({productionGames.length} เกมพร้อมเล่น)
                 </p>
               </div>
             </div>
@@ -123,11 +123,11 @@ export function GameSelectorModal({
             {/* Categories */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
               {[
-                { id: 'all', label: 'ทั้งหมด (64)' },
+                { id: 'all', label: `ทั้งหมด (${productionGames.length})` },
                 { id: 'couple', label: '💕 กับแฟน' },
                 { id: 'friends', label: '😂 กับเพื่อน' },
                 { id: 'group', label: '👥 กลุ่มปาร์ตี้' },
-                { id: 'canary', label: '🧪 พรีวิว (4)' },
+                ...(canaryGames.length > 0 ? [{ id: 'canary', label: `🧪 พรีวิว (${canaryGames.length})` }] : []),
               ].map((tab) => (
                 <button
                   key={tab.id}

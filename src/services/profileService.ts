@@ -12,6 +12,7 @@ export interface PlayerStats {
 }
 
 export interface GuestProfile {
+  userId?: string;
   name: string;
   avatar: string;
   gamesPlayed: number;
@@ -165,14 +166,20 @@ export const profileService = {
       const raw = safeGetStorage(PROFILE_KEY);
       if (!raw) {
         const oldName = safeGetStorage('duoplay_player_name');
-        if (oldName) {
-          const profile: GuestProfile = { ...DEFAULT_PROFILE, name: oldName };
-          this.saveProfile(profile);
-          return profile;
-        }
-        return DEFAULT_PROFILE;
+        const userId = `u_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        const profile: GuestProfile = {
+          ...DEFAULT_PROFILE,
+          userId,
+          name: oldName || DEFAULT_PROFILE.name
+        };
+        safeSetStorage(PROFILE_KEY, JSON.stringify(profile));
+        return profile;
       }
       const parsed = JSON.parse(raw);
+      if (!parsed.userId) {
+        parsed.userId = `u_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        safeSetStorage(PROFILE_KEY, JSON.stringify(parsed));
+      }
       const levelInfo = getLevelFromXP(parsed.totalXp || parsed.xp || 0);
       return {
         ...DEFAULT_PROFILE,

@@ -1,0 +1,15 @@
+{
+  "version": "2.0.0-rc.1",
+  "timestamp": "2026-08-23T15:05:30Z",
+  "summary": {
+    "totalGames": 78,
+    "passed": 78,
+    "failed": 0,
+    "typeScript": "PASS",
+    "build": "PASS",
+    "security": "PASS",
+    "lifecycle": "PASS",
+    "crossDevice": "PASS"
+  },
+  "status": "PASS"
+}

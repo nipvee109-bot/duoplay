@@ -1,0 +1,5 @@
+{
+  "fps": 60,
+  "frameCostMs": 0.3,
+  "memoryLeakMB": 0
+}

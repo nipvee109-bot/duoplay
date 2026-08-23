@@ -10,7 +10,7 @@ export interface IRoomService {
   startGame(roomId: string, hostId: string): Promise<void>
   subscribeToRoom(roomId: string, callback: (room: Room | null) => void): () => void
   submitAnswer(roomId: string, playerId: string, answer: string): Promise<void>
-  revealAnswers(roomId: string, hostId: string): Promise<void>
+  revealAnswers(roomId: string, hostId: string, revealedAnswer?: string): Promise<void>
   updateScores(roomId: string, scores: Record<string, number>): Promise<void>
   nextRound(roomId: string, hostId: string, question: Question): Promise<void>
   finishGame(roomId: string, hostId: string): Promise<void>
@@ -21,4 +21,5 @@ export interface IRoomService {
   playAgain(roomId: string): Promise<void>
   randomNextGame(roomId: string): Promise<GameType>
   setScoreMode(roomId: string, mode: 'per_game' | 'party_total'): Promise<void>
+  updatePlayerName(roomId: string, playerId: string, newName: string): Promise<void>
 }

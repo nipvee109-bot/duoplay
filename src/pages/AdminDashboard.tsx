@@ -279,7 +279,7 @@ export function AdminDashboard() {
                   {GAME_DEFINITIONS.filter(g => (g.status || 'PRODUCTION') === 'PRODUCTION').length}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1">
-                  64 Production • {GAME_DEFINITIONS.filter(g => g.status === 'CANARY').length} Canary
+                  {GAME_DEFINITIONS.filter(g => (g.status || 'PRODUCTION') === 'PRODUCTION').length} Production • {GAME_DEFINITIONS.filter(g => g.status === 'CANARY').length} Canary
                 </div>
               </div>
               <div className="p-5 bg-slate-800/80 border border-slate-700/60 rounded-3xl">

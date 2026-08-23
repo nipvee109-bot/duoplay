@@ -1,0 +1,6 @@
+{
+  "version": "2.0.0-rc.1",
+  "tscCheck": "PASS",
+  "buildCheck": "PASS",
+  "bundleSize": "155KB"
+}

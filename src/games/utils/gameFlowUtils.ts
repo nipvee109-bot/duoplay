@@ -74,6 +74,7 @@ export function normalizeQuestion(q: any, fallbackId = 'q1'): Question {
   if (q.optionB !== undefined && q.optionB !== null) safe.optionB = String(q.optionB);
   if (Array.isArray(q.options) && q.options.length > 0) safe.options = q.options.map(String);
   if (q.hint !== undefined && q.hint !== null) safe.hint = String(q.hint || q.example || '');
+  if (q.explanation !== undefined && q.explanation !== null) safe.explanation = String(q.explanation);
   if (q.answer !== undefined && q.answer !== null) safe.answer = String(q.answer);
   if (q.variantId !== undefined && q.variantId !== null) safe.variantId = String(q.variantId);
   if (q.variantName !== undefined && q.variantName !== null) safe.variantName = String(q.variantName);
@@ -84,11 +85,45 @@ export function normalizeQuestion(q: any, fallbackId = 'q1'): Question {
   if (q.timeLimit !== undefined && q.timeLimit !== null && !isNaN(Number(q.timeLimit))) {
     safe.timeLimit = Number(q.timeLimit);
   }
+  if (q.startedAt !== undefined && q.startedAt !== null) safe.startedAt = Number(q.startedAt);
+  if (q.endsAt !== undefined && q.endsAt !== null) safe.endsAt = Number(q.endsAt);
+  if (q.revealedAnswer !== undefined && q.revealedAnswer !== null) safe.revealedAnswer = String(q.revealedAnswer);
   if (q.metadata && typeof q.metadata === 'object') {
     safe.metadata = JSON.parse(JSON.stringify(q.metadata));
   }
 
   return safe;
+}
+
+/**
+ * Builds a sanitized public Question payload strictly stripping all secret answers, solutions, and secret metadata.
+ * Ensures zero secret leakage before the reveal phase.
+ */
+export function buildPublicQuestion(q: any, fallbackId = 'q1'): Question {
+  const safe = normalizeQuestion(q, fallbackId);
+  delete (safe as any).answer;
+  delete (safe as any).correctAnswer;
+  delete (safe as any).solution;
+  if (safe.metadata && typeof safe.metadata === 'object') {
+    const cleanMeta = { ...safe.metadata };
+    delete cleanMeta.correctAnswer;
+    delete cleanMeta.answer;
+    delete cleanMeta.solution;
+    delete cleanMeta.oddIndex;
+    safe.metadata = cleanMeta;
+  }
+  return safe;
+}
+
+export interface UniversalQuizActionPayload {
+  actionId: string;
+  gameId: string;
+  playerId: string;
+  round: number;
+  questionId: string;
+  selectedAnswer: string;
+  answerIndex?: number;
+  timestamp: number;
 }
 
 /**

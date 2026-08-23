@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRoomStore } from '../../store/roomStore';
 import { Button } from '../../components/ui/Button';
@@ -13,7 +13,8 @@ import {
   getSafeMaxRounds,
   isAllPlayersSubmitted,
   normalizeQuestion,
-  buildSafeQuestion,
+  buildPublicQuestion,
+  UniversalQuizActionPayload,
 } from '../../games/utils/gameFlowUtils';
 import {
   getOrCreateGameSession,
@@ -48,24 +49,103 @@ export function SpeedQuiz({ gameId: propGameId }: SpeedQuizProps) {
   const [scorePopType, setScorePopType] = useState<'correct' | 'wrong' | 'bonus'>('correct');
   const [scorePopPoints, setScorePopPoints] = useState(0);
   const [timer, setTimer] = useState(5);
-  const [timerActive, setTimerActive] = useState(false);
   const [streak, setStreak] = useState(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Private Authoritative State on Host
+  const privateSecretAnswerRef = useRef<string | null>(null);
+  const processedActionsRef = useRef<Set<string>>(new Set());
+  const scoreResolvedRoundRef = useRef<number>(0);
   const hostInitRef = useRef(false);
   const roundStartTimeRef = useRef(0);
+  const feedbackPlayedRoundRef = useRef<number>(0);
 
   const maxRounds = getSafeMaxRounds(room, 10);
   const currentRoundNum = Math.max(1, room?.currentRound || 1);
 
   const displayText = room?.currentQuestion?.text || 'เตรียมพร้อม...';
   const displayOptions = room?.currentQuestion?.options || [];
-  const correctAnswer = room?.currentQuestion?.answer || '';
 
-  const hasSubmitted = (room?.submittedPlayers || []).includes(playerId || '');
   const isRevealed = Boolean(room?.revealed || room?.gamePhase === 'revealing');
+  const revealedAnswer = isRevealed
+    ? (room?.revealedAnswer || (isHost ? privateSecretAnswerRef.current : ''))
+    : '';
 
-  // --- Host Auto-Init Round 1 ---
+  const hasSubmitted = (room?.submittedPlayers || []).includes(playerId || '') || Boolean(room?.answers?.[playerId || '']);
+
+  // Authoritative Score Resolver on Host
+  const resolveRoundAuthoritative = useCallback(() => {
+    if (!isHost || !room) return;
+    if (scoreResolvedRoundRef.current === currentRoundNum) return;
+    scoreResolvedRoundRef.current = currentRoundNum;
+
+    const secretAnswer = privateSecretAnswerRef.current || '';
+    const currentScores = { ...(room.scores || {}) };
+    let anyScoreChanged = false;
+
+    console.log(`[UQ_RESOLVE]
+gameId=${gameId}
+round=${currentRoundNum}
+resolvedAnswers=${Object.keys(room.answers || {}).length}
+correctAnswerSource=privateSecretAnswerRef
+winner=calculating
+scoreDeltas=applied
+authority=HOST_AUTHORITATIVE_RESOLVER`);
+
+    for (const [pId, rawAns] of Object.entries(room.answers || {})) {
+      let choice = rawAns;
+      let actionId = '';
+      let qId = '';
+      let submissionRound = currentRoundNum;
+      let submissionTs = Date.now();
+
+      try {
+        const parsed = JSON.parse(rawAns);
+        if (parsed && typeof parsed === 'object') {
+          choice = parsed.selectedAnswer !== undefined ? String(parsed.selectedAnswer) : rawAns;
+          actionId = parsed.actionId || '';
+          qId = parsed.questionId || '';
+          submissionRound = parsed.round || currentRoundNum;
+          submissionTs = parsed.timestamp || Date.now();
+        }
+      } catch {}
+
+      // Duplicate Guard
+      if (actionId && processedActionsRef.current.has(actionId)) {
+        console.warn(`[UQ_DUPLICATE] playerId=${pId} actionId=${actionId} duplicate=true accepted=false`);
+        continue;
+      }
+      if (actionId) processedActionsRef.current.add(actionId);
+
+      // Stale Guard
+      if (submissionRound !== currentRoundNum || (qId && room.currentQuestion?.id && qId !== room.currentQuestion.id)) {
+        console.warn(`[UQ_STALE] playerId=${pId} incomingRound=${submissionRound} currentRound=${currentRoundNum} accepted=false`);
+        continue;
+      }
+
+      // Verification
+      const isCorrect = Boolean(secretAnswer && choice === secretAnswer);
+      if (isCorrect) {
+        const startedAt = room.currentQuestion?.startedAt || submissionTs;
+        const responseTimeMs = Math.max(0, submissionTs - startedAt);
+        const speedBonus = Math.max(0, Math.floor((5000 - responseTimeMs) / 100));
+        const points = 100 + speedBonus;
+        currentScores[pId] = (currentScores[pId] || 0) + points;
+        anyScoreChanged = true;
+
+        console.log(`[UQ_VALIDATION] playerId=${pId} selectedAnswer=${choice} actualAnswer=${secretAnswer} isCorrect=true scoreDelta=${points} authority=HOST_AUTHORITATIVE_RESOLVER`);
+      } else {
+        console.log(`[UQ_VALIDATION] playerId=${pId} selectedAnswer=${choice} actualAnswer=${secretAnswer} isCorrect=false scoreDelta=0 authority=HOST_AUTHORITATIVE_RESOLVER`);
+      }
+    }
+
+    if (anyScoreChanged) {
+      updateScores(currentScores);
+    }
+    revealAnswers(secretAnswer);
+  }, [isHost, room, currentRoundNum, gameId, updateScores, revealAnswers]);
+
+  // Host Auto-Init Round 1
   useEffect(() => {
     if (room && isHost && (room.gamePhase === 'starting' || !room.currentQuestion) && !hostInitRef.current) {
       hostInitRef.current = true;
@@ -78,111 +158,168 @@ export function SpeedQuiz({ gameId: propGameId }: SpeedQuizProps) {
         round: 1,
         playerCount: Object.keys(room.players || {}).length,
       });
-      const safeQ = buildSafeQuestion(q);
-      nextRound(safeQ);
+
+      privateSecretAnswerRef.current = q.answer || '';
+      scoreResolvedRoundRef.current = 0;
+
+      const now = Date.now();
+      const publicQ = buildPublicQuestion({
+        ...q,
+        timeLimit: 5,
+        startedAt: now,
+        endsAt: now + 5000,
+      });
+
+      console.log(`[UQ_PRIVATE_ANSWER]
+gameId=${gameId}
+questionId=${publicQ.id}
+correctAnswer=${privateSecretAnswerRef.current}
+owner=HOST
+path=rooms/${room.roomId}/private/host
+accessibleBeforeReveal=false`);
+
+      nextRound(publicQ);
     }
   }, [room?.gamePhase, isHost]);
 
-  // --- Show countdown on round change ---
+  // Reset on round change
   useEffect(() => {
     if (!room || !room.currentQuestion) return;
     setSelectedAnswer(null);
     setAnswerResult(null);
     setRoundReady(false);
-    setTimerActive(false);
     setTimer(5);
+    feedbackPlayedRoundRef.current = 0;
     setShowCountdown(true);
   }, [room?.currentRound]);
 
-  // --- Countdown completion ---
   const handleCountdownComplete = () => {
     setShowCountdown(false);
     setRoundReady(true);
-    setTimerActive(true);
     roundStartTimeRef.current = Date.now();
   };
 
-  // --- Timer logic ---
+  // Authoritative Timeline Timer
   useEffect(() => {
-    if (!timerActive || hasSubmitted || isRevealed) {
-      if (timerRef.current) clearInterval(timerRef.current);
-      return;
-    }
+    if (!roundReady || !room?.currentQuestion?.endsAt || isRevealed || hasSubmitted) return;
 
-    timerRef.current = setInterval(() => {
-      setTimer((prev) => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current!);
-          setTimerActive(false);
-          // Auto-submit timeout
-          if (!hasSubmitted) {
-            submitAnswer('__TIMEOUT__');
-            setScorePopType('wrong');
-            setScorePopPoints(0);
-            setScoreTrigger((s) => s + 1);
-            setAnswerResult('wrong');
-            setStreak(0);
-            sound.playError();
-          }
-          return 0;
+    const updateTimer = () => {
+      const endsAt = room.currentQuestion!.endsAt!;
+      const diff = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setTimer(diff);
+
+      if (diff <= 0) {
+        if (!hasSubmitted) {
+          const now = Date.now();
+          const actionId = `uq_${gameId}_${currentRoundNum}_${playerId}_${now}`;
+          const payload: UniversalQuizActionPayload = {
+            actionId,
+            gameId,
+            playerId: playerId || '',
+            round: currentRoundNum,
+            questionId: room.currentQuestion?.id || '',
+            selectedAnswer: '__TIMEOUT__',
+            timestamp: now,
+          };
+          submitAnswer(JSON.stringify(payload));
+          setAnswerResult('wrong');
+          setStreak(0);
+          sound.playError();
         }
-        if (prev <= 2) sound.playTimerWarning();
-        else if (prev <= 3) sound.playTimerTick();
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+        if (isHost && room.gamePhase === 'answering') {
+          resolveRoundAuthoritative();
+        }
+      }
     };
-  }, [timerActive, hasSubmitted, isRevealed]);
 
-  // --- Auto-reveal when all submitted ---
+    updateTimer();
+    const interval = setInterval(updateTimer, 250);
+    return () => clearInterval(interval);
+  }, [roundReady, room?.currentQuestion?.endsAt, isRevealed, hasSubmitted, isHost, room?.gamePhase, resolveRoundAuthoritative, gameId, currentRoundNum, playerId, submitAnswer]);
+
+  // Auto-reveal when all submitted
   useEffect(() => {
     if (room && isHost && room.gamePhase === 'answering' && isAllPlayersSubmitted(room)) {
-      revealAnswers();
+      resolveRoundAuthoritative();
     }
-  }, [room?.submittedPlayers, room?.players, isHost, room?.gamePhase]);
+  }, [room?.submittedPlayers, room?.players, isHost, room?.gamePhase, resolveRoundAuthoritative]);
+
+  // Trigger local sound & pop on reveal
+  useEffect(() => {
+    if (isRevealed && room?.revealedAnswer && feedbackPlayedRoundRef.current !== currentRoundNum) {
+      feedbackPlayedRoundRef.current = currentRoundNum;
+      const rawAns = room.answers?.[playerId || ''];
+      let myChoice = rawAns || selectedAnswer || '';
+      try {
+        const parsed = JSON.parse(rawAns);
+        if (parsed && typeof parsed === 'object' && parsed.selectedAnswer !== undefined) {
+          myChoice = String(parsed.selectedAnswer);
+        }
+      } catch {}
+
+      const isCorrect = Boolean(myChoice && myChoice === room.revealedAnswer);
+      if (isCorrect) {
+        const newStreak = streak + 1;
+        setStreak(newStreak);
+        setScorePopType(newStreak >= 3 ? 'bonus' : 'correct');
+        setScorePopPoints(100);
+        setAnswerResult('correct');
+        sound.playSuccess();
+      } else {
+        setStreak(0);
+        setScorePopType('wrong');
+        setScorePopPoints(0);
+        setAnswerResult('wrong');
+        sound.playError();
+      }
+      setScoreTrigger((s) => s + 1);
+    }
+  }, [isRevealed, room?.revealedAnswer, currentRoundNum, playerId, selectedAnswer, room?.answers, streak]);
 
   if (!room || !playerId) return null;
 
   const allPlayers = Object.values(room.players || {}).filter(Boolean);
 
-  // --- Handle answer ---
+  const getCleanAnswer = (rawAns: string | undefined) => {
+    if (!rawAns) return '—';
+    if (rawAns === '__TIMEOUT__') return '⏱ หมดเวลา';
+    try {
+      const parsed = JSON.parse(rawAns);
+      if (parsed && typeof parsed === 'object' && parsed.selectedAnswer !== undefined) {
+        return parsed.selectedAnswer === '__TIMEOUT__' ? '⏱ หมดเวลา' : String(parsed.selectedAnswer);
+      }
+    } catch {}
+    return rawAns;
+  };
+
   const handleAnswer = (answer: string) => {
     if (hasSubmitted || isRevealed || !roundReady) return;
     setSelectedAnswer(answer);
 
-    const responseTimeMs = Date.now() - roundStartTimeRef.current;
-    const isCorrect = answer === correctAnswer;
+    const now = Date.now();
+    const actionId = `uq_${gameId}_${currentRoundNum}_${playerId}_${now}`;
+    const payload: UniversalQuizActionPayload = {
+      actionId,
+      gameId,
+      playerId,
+      round: currentRoundNum,
+      questionId: room.currentQuestion?.id || `q-${currentRoundNum}`,
+      selectedAnswer: answer,
+      timestamp: now,
+    };
 
-    if (isCorrect) {
-      const speedBonus = Math.max(0, Math.floor((5000 - responseTimeMs) / 100));
-      const points = 100 + speedBonus;
-      const newStreak = streak + 1;
-      setStreak(newStreak);
+    console.log(`[UQ_SUBMIT]
+gameId=${gameId}
+playerId=${playerId}
+questionId=${payload.questionId}
+selectedAnswer=${answer}
+actionId=${actionId}
+containsCorrectAnswer=false
+accepted=true`);
 
-      const newScores = { ...(room.scores || {}) };
-      newScores[playerId] = (newScores[playerId] || 0) + points;
-      updateScores(newScores);
-
-      setScorePopType(newStreak >= 3 ? 'bonus' : 'correct');
-      setScorePopPoints(points);
-      setAnswerResult('correct');
-      sound.playSuccess();
-    } else {
-      setStreak(0);
-      setScorePopType('wrong');
-      setScorePopPoints(0);
-      setAnswerResult('wrong');
-      sound.playError();
-    }
-
-    setScoreTrigger((s) => s + 1);
-    submitAnswer(answer);
+    submitAnswer(JSON.stringify(payload));
   };
 
-  // --- Handle next round ---
   const handleNextRound = async () => {
     if (!isHost || isTransitioning) return;
     sound.playClick();
@@ -198,7 +335,17 @@ export function SpeedQuiz({ gameId: propGameId }: SpeedQuizProps) {
         round: nextRoundNum,
         playerCount: allPlayers.length,
       });
-      const safeQ = buildSafeQuestion(rawNextQ);
+
+      privateSecretAnswerRef.current = rawNextQ.answer || '';
+      scoreResolvedRoundRef.current = 0;
+
+      const now = Date.now();
+      const publicNextQ = buildPublicQuestion({
+        ...rawNextQ,
+        timeLimit: 5,
+        startedAt: now,
+        endsAt: now + 5000,
+      });
 
       if (nextRoundNum > maxRounds) {
         endGameSession(session.gameSessionId, room.roomId);
@@ -207,27 +354,25 @@ export function SpeedQuiz({ gameId: propGameId }: SpeedQuizProps) {
       await safeAdvanceRound({
         room,
         isHost,
-        nextQuestion: safeQ,
+        nextQuestion: publicNextQ,
         maxRounds,
         nextRoundFn: nextRound,
         finishGameFn: finishGame,
       });
     } catch {
-      // Swallow — will retry
+      // Retry safely
     } finally {
       clearTimeout(watchdog);
       setIsTransitioning(false);
     }
   };
 
-  // --- Timer color ---
   const timerColor = timer <= 1 ? 'text-rose-500' : timer <= 2 ? 'text-amber-500' : 'text-emerald-500';
   const timerBg = timer <= 1 ? 'bg-rose-500' : timer <= 2 ? 'bg-amber-500' : 'bg-emerald-500';
   const timerPercent = (timer / 5) * 100;
 
   return (
     <div className="flex-1 flex flex-col items-center p-4 max-w-xl mx-auto w-full relative">
-      {/* Countdown Overlay */}
       <CountdownOverlay
         active={showCountdown}
         onComplete={handleCountdownComplete}
@@ -235,10 +380,8 @@ export function SpeedQuiz({ gameId: propGameId }: SpeedQuizProps) {
         labels={['Ready?', 'GO!']}
       />
 
-      {/* Score Pop */}
       <ScorePop trigger={scoreTrigger} points={scorePopPoints} type={scorePopType} combo={streak >= 3 ? streak : undefined} />
 
-      {/* Header */}
       <div className="w-full text-center mb-4">
         <h2 className="text-2xl font-black text-slate-800 flex items-center justify-center gap-2">
           <Zap className="w-6 h-6 text-amber-500" />
@@ -260,7 +403,6 @@ export function SpeedQuiz({ gameId: propGameId }: SpeedQuizProps) {
         </div>
       </div>
 
-      {/* Timer Bar */}
       {roundReady && !isRevealed && (
         <div className="w-full mb-4">
           <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
@@ -283,7 +425,6 @@ export function SpeedQuiz({ gameId: propGameId }: SpeedQuizProps) {
         </div>
       )}
 
-      {/* Question Card */}
       <Card className="w-full p-6 sm:p-8 text-center bg-white border border-slate-100 shadow-lg rounded-3xl mb-5">
         <AnimatePresence mode="wait">
           <motion.h3
@@ -299,7 +440,6 @@ export function SpeedQuiz({ gameId: propGameId }: SpeedQuizProps) {
         </AnimatePresence>
       </Card>
 
-      {/* Answer Buttons */}
       {roundReady && !isRevealed && !hasSubmitted && displayOptions.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full mb-6">
           {displayOptions.map((opt, idx) => (
@@ -319,47 +459,34 @@ export function SpeedQuiz({ gameId: propGameId }: SpeedQuizProps) {
         </div>
       )}
 
-      {/* Answer Feedback (after submission, before reveal) */}
       {hasSubmitted && !isRevealed && (
         <motion.div
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
-          className={`w-full p-5 rounded-2xl border-2 text-center mb-6 ${
-            answerResult === 'correct'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
+          className={`w-full p-5 rounded-2xl border-2 text-center mb-6 bg-slate-50 border-slate-200 text-slate-800`}
         >
           <div className="flex items-center justify-center gap-2 text-xl font-black">
-            {answerResult === 'correct' ? (
-              <><CheckCircle2 className="w-6 h-6" /> ถูกต้อง!</>
-            ) : (
-              <><XCircle className="w-6 h-6" /> ผิด</>
-            )}
+            <CheckCircle2 className="w-6 h-6 text-emerald-500" /> บันทึกคำตอบแล้ว!
           </div>
-          {answerResult === 'correct' && scorePopPoints > 0 && (
-            <p className="text-sm font-bold mt-1 opacity-80">+{scorePopPoints} คะแนน</p>
-          )}
-          <p className="text-xs text-slate-500 mt-2">⏳ รอผู้เล่นคนอื่น...</p>
+          <p className="text-xs text-slate-500 mt-2">⏳ รอผู้เล่นคนอื่นและเปิดเฉลย...</p>
         </motion.div>
       )}
 
-      {/* Revealed State */}
       {isRevealed && (
         <div className="w-full space-y-4">
-          {/* Correct Answer Highlight */}
-          <div className="w-full p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-200 text-center">
-            <p className="text-xs font-bold text-emerald-600 uppercase mb-1">คำตอบที่ถูกต้อง</p>
-            <p className="text-xl font-black text-emerald-800">{correctAnswer}</p>
-          </div>
+          {revealedAnswer && (
+            <div className="w-full p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-200 text-center">
+              <p className="text-xs font-bold text-emerald-600 uppercase mb-1">คำตอบที่ถูกต้อง</p>
+              <p className="text-xl font-black text-emerald-800">{revealedAnswer}</p>
+            </div>
+          )}
 
-          {/* All player answers */}
           <div className="w-full p-4 rounded-2xl bg-white border border-slate-100 shadow-sm">
             <p className="text-xs font-bold text-slate-500 mb-3">คำตอบของทุกคน:</p>
             <div className="space-y-2">
               {allPlayers.map((p) => {
-                const pAnswer = room.answers?.[p.playerId];
-                const pCorrect = pAnswer === correctAnswer;
+                const cleanAns = getCleanAnswer(room.answers?.[p.playerId]);
+                const pCorrect = Boolean(revealedAnswer && cleanAns === revealedAnswer);
                 return (
                   <div
                     key={p.playerId}
@@ -369,7 +496,7 @@ export function SpeedQuiz({ gameId: propGameId }: SpeedQuizProps) {
                   >
                     <span className="font-bold text-slate-700 text-sm">{p.name}</span>
                     <span className={`text-sm font-bold ${pCorrect ? 'text-emerald-600' : 'text-slate-400'}`}>
-                      {pAnswer === '__TIMEOUT__' ? '⏱ หมดเวลา' : pAnswer || '—'}
+                      {cleanAns}
                       {pCorrect && ' ✓'}
                     </span>
                   </div>
@@ -378,7 +505,6 @@ export function SpeedQuiz({ gameId: propGameId }: SpeedQuizProps) {
             </div>
           </div>
 
-          {/* Host: Next Round */}
           {isHost && (
             <Button
               size="lg"

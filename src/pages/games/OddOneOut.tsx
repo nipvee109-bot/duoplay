@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRoomStore } from '../../store/roomStore';
 import { Button } from '../../components/ui/Button';
@@ -7,7 +7,12 @@ import { ScorePop } from '../../components/game/ScorePop';
 import { sound } from '../../utils/sound';
 import { hapticService } from '../../services/hapticService';
 import { Crosshair, Clock, CheckCircle2, XCircle, Trophy, Sparkles } from 'lucide-react';
-import { getSafeMaxRounds, buildSafeQuestion } from '../../games/utils/gameFlowUtils';
+import {
+  getSafeMaxRounds,
+  buildPublicQuestion,
+  isAllPlayersSubmitted,
+  UniversalQuizActionPayload,
+} from '../../games/utils/gameFlowUtils';
 import { useHostRoundTransition } from '../../games/utils/useHostRoundTransition';
 import {
   getOrCreateGameSession,
@@ -31,12 +36,106 @@ export function OddOneOut() {
   const [scorePopType, setScorePopType] = useState<'correct' | 'wrong' | 'bonus'>('correct');
   const [scoreTrigger, setScoreTrigger] = useState(0);
 
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Private Authoritative State on Host
+  const privateOddIndexRef = useRef<number>(4);
+  const privateOddItemRef = useRef<string>('');
+  const privateExplanationRef = useRef<string>('');
+  const processedActionsRef = useRef<Set<string>>(new Set());
+  const scoreResolvedRoundRef = useRef<number>(0);
   const hostInitRef = useRef(false);
-  const scoreCalculatedRef = useRef(false);
+  const feedbackPlayedRoundRef = useRef<number>(0);
 
   const maxRounds = getSafeMaxRounds(room, 10);
   const currentRoundNum = Math.max(1, room?.currentRound || 1);
+
+  const metadata = room?.currentQuestion?.metadata || {};
+  const items: string[] = metadata.items || room?.currentQuestion?.options || ['🐶', '🐱', '🐭', '🐹', '🚗', '🐰', '🦊', '🐻', '🐼'];
+  const category = metadata.category || room?.currentQuestion?.category || 'สังเกตความแตกต่าง';
+
+  const isRevealed = Boolean(room?.revealed || room?.gamePhase === 'revealing');
+  const isSubmitted = (room?.submittedPlayers || []).includes(playerId || '') || Boolean(room?.answers?.[playerId || '']);
+
+  // Target index only visible on reveal
+  const revealedAnswer = isRevealed
+    ? (room?.revealedAnswer || (isHost ? privateOddItemRef.current : ''))
+    : '';
+  const revealedOddIndex = isRevealed
+    ? (isHost ? privateOddIndexRef.current : items.indexOf(room?.revealedAnswer || ''))
+    : -1;
+  const oddItem = isRevealed
+    ? (room?.revealedAnswer || privateOddItemRef.current || items[0])
+    : '';
+  const explanation = isRevealed
+    ? (privateExplanationRef.current || `${oddItem} คือชิ้นที่ไม่เข้าพวก`)
+    : '';
+
+  // Host Authoritative Resolver
+  const resolveRoundAuthoritative = useCallback(() => {
+    if (!isHost || !room) return;
+    if (scoreResolvedRoundRef.current === currentRoundNum) return;
+    scoreResolvedRoundRef.current = currentRoundNum;
+
+    const targetIdx = privateOddIndexRef.current;
+    const targetItem = privateOddItemRef.current || items[targetIdx] || '';
+    const currentScores = { ...(room.scores || {}) };
+    let anyScoreChanged = false;
+
+    console.log(`[UQ_RESOLVE]
+gameId=odd-one-out
+round=${currentRoundNum}
+resolvedAnswers=${Object.keys(room.answers || {}).length}
+correctAnswerSource=privateOddIndexRef
+winner=calculating
+scoreDeltas=applied
+authority=HOST_AUTHORITATIVE_RESOLVER`);
+
+    for (const [pId, rawAns] of Object.entries(room.answers || {})) {
+      let chosenIdx = -1;
+      let actionId = '';
+      let qId = '';
+      let submissionRound = currentRoundNum;
+      let submissionTs = Date.now();
+
+      try {
+        const parsed = JSON.parse(rawAns);
+        if (parsed && typeof parsed === 'object') {
+          chosenIdx = parsed.answerIndex !== undefined ? Number(parsed.answerIndex) : Number(parsed.selectedAnswer);
+          actionId = parsed.actionId || '';
+          qId = parsed.questionId || '';
+          submissionRound = parsed.round || currentRoundNum;
+          submissionTs = parsed.timestamp || Date.now();
+        } else {
+          chosenIdx = Number(rawAns);
+        }
+      } catch {
+        chosenIdx = Number(rawAns);
+      }
+
+      if (actionId && processedActionsRef.current.has(actionId)) continue;
+      if (actionId) processedActionsRef.current.add(actionId);
+
+      if (submissionRound !== currentRoundNum || (qId && room.currentQuestion?.id && qId !== room.currentQuestion.id)) {
+        continue;
+      }
+
+      if (chosenIdx === targetIdx) {
+        const startedAt = room.currentQuestion?.startedAt || submissionTs;
+        const responseTimeMs = Math.max(0, submissionTs - startedAt);
+        const score = 500 + Math.max(0, Math.round(((10000 - responseTimeMs) / 10000) * 500));
+        currentScores[pId] = (currentScores[pId] || 0) + score;
+        anyScoreChanged = true;
+
+        console.log(`[UQ_VALIDATION] playerId=${pId} selectedAnswer=${chosenIdx} actualAnswer=${targetIdx} isCorrect=true scoreDelta=${score} authority=HOST_AUTHORITATIVE_RESOLVER`);
+      } else {
+        console.log(`[UQ_VALIDATION] playerId=${pId} selectedAnswer=${chosenIdx} actualAnswer=${targetIdx} isCorrect=false scoreDelta=0 authority=HOST_AUTHORITATIVE_RESOLVER`);
+      }
+    }
+
+    if (anyScoreChanged) {
+      updateScores(currentScores);
+    }
+    revealAnswers(targetItem);
+  }, [isHost, room, currentRoundNum, items, updateScores, revealAnswers]);
 
   const { handleNextRound, isTransitioning } = useHostRoundTransition({
     room,
@@ -50,7 +149,27 @@ export function OddOneOut() {
         roomId: room?.roomId,
         round: nextRoundNum,
       });
-      return buildSafeQuestion(q);
+
+      const rawMeta = q.metadata || {};
+      const qItems = rawMeta.items || q.options || ['🐶', '🐱', '🐭', '🐹', '🚗', '🐰', '🦊', '🐻', '🐼'];
+      const qOddIdx = rawMeta.oddIndex ?? (qItems.indexOf(q.answer || '') !== -1 ? qItems.indexOf(q.answer || '') : 4);
+
+      privateOddIndexRef.current = qOddIdx;
+      privateOddItemRef.current = qItems[qOddIdx] || q.answer || '';
+      privateExplanationRef.current = rawMeta.explanation || `${privateOddItemRef.current} คือชิ้นที่ไม่เข้าพวก`;
+      scoreResolvedRoundRef.current = 0;
+
+      const now = Date.now();
+      return buildPublicQuestion({
+        ...q,
+        timeLimit: 10,
+        startedAt: now,
+        endsAt: now + 10000,
+        metadata: {
+          items: qItems,
+          category: rawMeta.category || q.category || 'สังเกตความแตกต่าง',
+        },
+      });
     },
   });
 
@@ -66,99 +185,135 @@ export function OddOneOut() {
         roomId: room.roomId,
         round: 1,
       });
-      nextRound(buildSafeQuestion(q));
+
+      const rawMeta = q.metadata || {};
+      const qItems = rawMeta.items || q.options || ['🐶', '🐱', '🐭', '🐹', '🚗', '🐰', '🦊', '🐻', '🐼'];
+      const qOddIdx = rawMeta.oddIndex ?? (qItems.indexOf(q.answer || '') !== -1 ? qItems.indexOf(q.answer || '') : 4);
+
+      privateOddIndexRef.current = qOddIdx;
+      privateOddItemRef.current = qItems[qOddIdx] || q.answer || '';
+      privateExplanationRef.current = rawMeta.explanation || `${privateOddItemRef.current} คือชิ้นที่ไม่เข้าพวก`;
+      scoreResolvedRoundRef.current = 0;
+
+      const now = Date.now();
+      const publicQ = buildPublicQuestion({
+        ...q,
+        timeLimit: 10,
+        startedAt: now,
+        endsAt: now + 10000,
+        metadata: {
+          items: qItems,
+          category: rawMeta.category || q.category || 'สังเกตความแตกต่าง',
+        },
+      });
+
+      console.log(`[UQ_PRIVATE_ANSWER]
+gameId=odd-one-out
+questionId=${publicQ.id}
+correctAnswer=${privateOddItemRef.current}
+owner=HOST
+path=rooms/${room.roomId}/private/host
+accessibleBeforeReveal=false`);
+
+      nextRound(publicQ);
     }
   }, [room?.gamePhase, isHost]);
 
-  // Reset round state on round change
+  // Reset round state
   useEffect(() => {
     setSelectedCellIndex(null);
     setTimer(10);
-    scoreCalculatedRef.current = false;
-
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setTimer((prev) => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current!);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
+    feedbackPlayedRoundRef.current = 0;
   }, [room?.currentRound]);
 
-  const metadata = room?.currentQuestion?.metadata || {};
-  const items: string[] = metadata.items || room?.currentQuestion?.options || ['🐶', '🐱', '🐭', '🐹', '🚗', '🐰', '🦊', '🐻', '🐼'];
-  const targetOddIndex: number = metadata.oddIndex ?? (items.indexOf(room?.currentQuestion?.answer || '') !== -1 ? items.indexOf(room?.currentQuestion?.answer || '') : 4);
-  const oddItem = items[targetOddIndex] || items[0];
-  const category = metadata.category || room?.currentQuestion?.category || 'สังเกตความแตกต่าง';
-  const explanation = metadata.explanation || (room?.currentQuestion as any)?.explanation || `${oddItem} คือชิ้นที่ไม่เข้าพวก`;
-
-  const isRevealed = Boolean(room?.revealed || room?.gamePhase === 'revealing');
-  const isSubmitted = (room?.submittedPlayers || []).includes(playerId || '');
-  const allSubmitted = (room?.submittedPlayers || []).length >= Object.keys(room?.players || {}).length;
-
-  // Auto-reveal when all submitted or timer expires
+  // Authoritative Timeline Timer
   useEffect(() => {
-    if ((allSubmitted || timer === 0) && !isRevealed && isHost && room?.gamePhase !== 'revealing') {
-      revealAnswers();
+    if (!room?.currentQuestion?.endsAt || isRevealed) return;
+
+    const updateTimer = () => {
+      const endsAt = room.currentQuestion!.endsAt!;
+      const diff = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setTimer(diff);
+
+      if (diff <= 0 && isHost && room.gamePhase === 'answering') {
+        resolveRoundAuthoritative();
+      }
+    };
+
+    updateTimer();
+    const interval = setInterval(updateTimer, 250);
+    return () => clearInterval(interval);
+  }, [room?.currentQuestion?.endsAt, isRevealed, isHost, room?.gamePhase, resolveRoundAuthoritative]);
+
+  // Auto-resolve when all submitted
+  useEffect(() => {
+    if (room && isHost && room.gamePhase === 'answering' && isAllPlayersSubmitted(room)) {
+      resolveRoundAuthoritative();
     }
-  }, [allSubmitted, timer, isRevealed, isHost]);
+  }, [room?.submittedPlayers, room?.players, isHost, room?.gamePhase, resolveRoundAuthoritative]);
+
+  // Feedback on Reveal
+  useEffect(() => {
+    if (isRevealed && room?.revealedAnswer && feedbackPlayedRoundRef.current !== currentRoundNum) {
+      feedbackPlayedRoundRef.current = currentRoundNum;
+      const rawAns = room.answers?.[playerId || ''];
+      let myIdx = selectedCellIndex;
+      try {
+        const parsed = JSON.parse(rawAns);
+        if (parsed && typeof parsed === 'object' && parsed.answerIndex !== undefined) {
+          myIdx = Number(parsed.answerIndex);
+        }
+      } catch {}
+
+      const isCorrect = Boolean(myIdx !== null && myIdx >= 0 && items[myIdx] === room.revealedAnswer);
+      if (isCorrect) {
+        sound.playCorrect();
+        hapticService.success();
+        setScorePopType('correct');
+        setScorePopPoints(500);
+      } else {
+        sound.playWrong();
+        hapticService.error();
+        setScorePopType('wrong');
+        setScorePopPoints(0);
+      }
+      setScoreTrigger((prev) => prev + 1);
+    }
+  }, [isRevealed, room?.revealedAnswer, currentRoundNum, playerId, selectedCellIndex, room?.answers, items]);
 
   const handleSelectCell = (index: number) => {
     if (isSubmitted || isRevealed || timer === 0) return;
     setSelectedCellIndex(index);
     sound.playClick();
 
-    const isCorrect = index === targetOddIndex;
-    let score = 0;
-    if (isCorrect) {
-      sound.playCorrect();
-      hapticService.success();
-      // Base 500 + Speed Bonus up to 500
-      score = 500 + Math.round((timer / 10) * 500);
-      setScorePopType('correct');
-      setScorePopPoints(score);
-      setScoreTrigger((prev) => prev + 1);
-    } else {
-      sound.playWrong();
-      hapticService.error();
-      setScorePopType('wrong');
-      setScorePopPoints(0);
-      setScoreTrigger((prev) => prev + 1);
-    }
+    const now = Date.now();
+    const actionId = `uq_odd-one-out_${currentRoundNum}_${playerId}_${now}`;
+    const payload: UniversalQuizActionPayload = {
+      actionId,
+      gameId: 'odd-one-out',
+      playerId: playerId || '',
+      round: currentRoundNum,
+      questionId: room?.currentQuestion?.id || `q-${currentRoundNum}`,
+      selectedAnswer: String(index),
+      answerIndex: index,
+      timestamp: now,
+    };
 
-    submitAnswer(JSON.stringify({ index, isCorrect, score, timeRemaining: timer }));
+    console.log(`[UQ_SUBMIT]
+gameId=odd-one-out
+playerId=${playerId}
+questionId=${payload.questionId}
+selectedAnswer=${index}
+answerIndex=${index}
+actionId=${actionId}
+containsCorrectAnswer=false
+accepted=true`);
+
+    submitAnswer(JSON.stringify(payload));
   };
-
-  // Authoritative scoring on host
-  useEffect(() => {
-    if (isRevealed && !scoreCalculatedRef.current && isHost && room?.answers) {
-      scoreCalculatedRef.current = true;
-      const currentScores = room.scores || {};
-      const newScores = { ...currentScores };
-
-      for (const [pId, rawAns] of Object.entries(room.answers)) {
-        try {
-          const parsed = JSON.parse(rawAns);
-          if (parsed.isCorrect && parsed.score) {
-            newScores[pId] = (newScores[pId] || 0) + parsed.score;
-          }
-        } catch {}
-      }
-
-      updateScores(newScores);
-    }
-  }, [isRevealed, isHost, room?.answers]);
 
   return (
     <div className="flex-1 flex flex-col items-center justify-between p-4 max-w-xl mx-auto w-full select-none">
-      {/* Top Header */}
       <div className="w-full flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <span className="px-3 py-1 bg-emerald-100 text-emerald-800 text-xs font-black rounded-full border border-emerald-200 shadow-xs flex items-center gap-1">
@@ -172,9 +327,7 @@ export function OddOneOut() {
         </div>
       </div>
 
-      {/* Main Container */}
       <div className="flex-1 w-full flex flex-col items-center justify-center my-auto space-y-4">
-        {/* Title Banner */}
         <div className="text-center">
           <h2 className="text-2xl sm:text-3xl font-black text-slate-800 tracking-tight">
             แตะตัวเลือกที่ <span className="text-rose-600 underline">"ไม่เข้าพวก"</span>!
@@ -182,11 +335,10 @@ export function OddOneOut() {
           <p className="text-xs font-bold text-slate-400 mt-1">({category})</p>
         </div>
 
-        {/* 3x3 Visual Grid */}
         <div className="w-full max-w-sm aspect-square grid grid-cols-3 gap-3 p-3 bg-slate-100 rounded-3xl border-2 border-slate-200 shadow-inner">
           {items.slice(0, 9).map((item, idx) => {
             const isSelected = selectedCellIndex === idx;
-            const isTarget = idx === targetOddIndex;
+            const isTarget = isRevealed && (idx === revealedOddIndex || item === revealedAnswer);
 
             let cellStyle = 'bg-white border-slate-200 hover:border-emerald-300 hover:scale-[1.02] shadow-xs';
             if (isRevealed) {
@@ -215,14 +367,12 @@ export function OddOneOut() {
           })}
         </div>
 
-        {/* Feedback / Waiting text */}
         {selectedCellIndex !== null && !isRevealed && (
           <p className="text-center text-xs font-bold text-indigo-600 animate-pulse">
             เลือกแล้ว! กำลังรอเพื่อนๆ ในห้อง...
           </p>
         )}
 
-        {/* Reveal Explanation Card */}
         {isRevealed && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}

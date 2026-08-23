@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRoomStore } from '../../store/roomStore';
 import { Button } from '../../components/ui/Button';
@@ -7,7 +7,12 @@ import { ScorePop } from '../../components/game/ScorePop';
 import { sound } from '../../utils/sound';
 import { hapticService } from '../../services/hapticService';
 import { HelpCircle, Clock, Lightbulb, CheckCircle2, XCircle, Trophy, Sparkles } from 'lucide-react';
-import { getSafeMaxRounds, buildSafeQuestion } from '../../games/utils/gameFlowUtils';
+import {
+  getSafeMaxRounds,
+  buildPublicQuestion,
+  isAllPlayersSubmitted,
+  UniversalQuizActionPayload,
+} from '../../games/utils/gameFlowUtils';
 import { useHostRoundTransition } from '../../games/utils/useHostRoundTransition';
 import {
   getOrCreateGameSession,
@@ -31,12 +36,99 @@ export function RiddleMaster() {
   const [scorePopType, setScorePopType] = useState<'correct' | 'wrong' | 'bonus'>('correct');
   const [scoreTrigger, setScoreTrigger] = useState(0);
 
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Private Authoritative State on Host
+  const privateSecretAnswerRef = useRef<string>('');
+  const privateExplanationRef = useRef<string>('');
+  const processedActionsRef = useRef<Set<string>>(new Set());
+  const scoreResolvedRoundRef = useRef<number>(0);
   const hostInitRef = useRef(false);
-  const scoreCalculatedRef = useRef(false);
+  const feedbackPlayedRoundRef = useRef<number>(0);
 
   const maxRounds = getSafeMaxRounds(room, 10);
   const currentRoundNum = Math.max(1, room?.currentRound || 1);
+
+  const riddleText = room?.currentQuestion?.text || 'อะไรเอ่ย?';
+  const options = room?.currentQuestion?.options || ['ตัวเลือก A', 'ตัวเลือก B', 'ตัวเลือก C', 'ตัวเลือก D'];
+  const metadata = room?.currentQuestion?.metadata || {};
+  const hint1 = metadata.hint1 || room?.currentQuestion?.hint || 'สังเกตลักษณะการใช้งาน';
+  const hint2 = metadata.hint2 || 'คำใบ้เพิ่มเติมสำหรับการทาย';
+
+  const isRevealed = Boolean(room?.revealed || room?.gamePhase === 'revealing');
+  const isSubmitted = (room?.submittedPlayers || []).includes(playerId || '') || Boolean(room?.answers?.[playerId || '']);
+
+  const revealedAnswer = isRevealed
+    ? (room?.revealedAnswer || privateSecretAnswerRef.current || '')
+    : '';
+  const explanation = isRevealed
+    ? (privateExplanationRef.current || metadata.explanation || 'คำตอบที่ถูกต้องตามปริศนา')
+    : '';
+
+  // Host Authoritative Score Resolver
+  const resolveRoundAuthoritative = useCallback(() => {
+    if (!isHost || !room) return;
+    if (scoreResolvedRoundRef.current === currentRoundNum) return;
+    scoreResolvedRoundRef.current = currentRoundNum;
+
+    const secretAns = privateSecretAnswerRef.current;
+    const currentScores = { ...(room.scores || {}) };
+    let anyScoreChanged = false;
+
+    console.log(`[UQ_RESOLVE]
+gameId=riddle-master
+round=${currentRoundNum}
+resolvedAnswers=${Object.keys(room.answers || {}).length}
+correctAnswerSource=privateSecretAnswerRef
+winner=calculating
+scoreDeltas=applied
+authority=HOST_AUTHORITATIVE_RESOLVER`);
+
+    for (const [pId, rawAns] of Object.entries(room.answers || {})) {
+      let choice = rawAns;
+      let actionId = '';
+      let qId = '';
+      let submissionRound = currentRoundNum;
+      let submissionTs = Date.now();
+
+      try {
+        const parsed = JSON.parse(rawAns);
+        if (parsed && typeof parsed === 'object') {
+          choice = parsed.selectedAnswer !== undefined ? String(parsed.selectedAnswer) : rawAns;
+          actionId = parsed.actionId || '';
+          qId = parsed.questionId || '';
+          submissionRound = parsed.round || currentRoundNum;
+          submissionTs = parsed.timestamp || Date.now();
+        }
+      } catch {}
+
+      if (actionId && processedActionsRef.current.has(actionId)) continue;
+      if (actionId) processedActionsRef.current.add(actionId);
+
+      if (submissionRound !== currentRoundNum || (qId && room.currentQuestion?.id && qId !== room.currentQuestion.id)) {
+        continue;
+      }
+
+      if (secretAns && choice.trim().toLowerCase() === secretAns.trim().toLowerCase()) {
+        const startedAt = room.currentQuestion?.startedAt || submissionTs;
+        const responseTimeMs = Math.max(0, submissionTs - startedAt);
+        const timeRemaining = Math.max(0, Math.ceil((20000 - responseTimeMs) / 1000));
+        const hintTierBonus = timeRemaining >= 12 ? 1000 : timeRemaining >= 6 ? 700 : 400;
+        const speedBonus = timeRemaining * 10;
+        const baseScore = hintTierBonus + speedBonus;
+
+        currentScores[pId] = (currentScores[pId] || 0) + baseScore;
+        anyScoreChanged = true;
+
+        console.log(`[UQ_VALIDATION] playerId=${pId} selectedAnswer=${choice} actualAnswer=${secretAns} isCorrect=true scoreDelta=${baseScore} authority=HOST_AUTHORITATIVE_RESOLVER`);
+      } else {
+        console.log(`[UQ_VALIDATION] playerId=${pId} selectedAnswer=${choice} actualAnswer=${secretAns} isCorrect=false scoreDelta=0 authority=HOST_AUTHORITATIVE_RESOLVER`);
+      }
+    }
+
+    if (anyScoreChanged) {
+      updateScores(currentScores);
+    }
+    revealAnswers(secretAns);
+  }, [isHost, room, currentRoundNum, updateScores, revealAnswers]);
 
   const { handleNextRound, isTransitioning } = useHostRoundTransition({
     room,
@@ -50,7 +142,18 @@ export function RiddleMaster() {
         roomId: room?.roomId,
         round: nextRoundNum,
       });
-      return buildSafeQuestion(q);
+
+      privateSecretAnswerRef.current = q.answer || '';
+      privateExplanationRef.current = q.metadata?.explanation || '';
+      scoreResolvedRoundRef.current = 0;
+
+      const now = Date.now();
+      return buildPublicQuestion({
+        ...q,
+        timeLimit: 20,
+        startedAt: now,
+        endsAt: now + 20000,
+      });
     },
   });
 
@@ -66,99 +169,125 @@ export function RiddleMaster() {
         roomId: room.roomId,
         round: 1,
       });
-      nextRound(buildSafeQuestion(q));
+
+      privateSecretAnswerRef.current = q.answer || '';
+      privateExplanationRef.current = q.metadata?.explanation || '';
+      scoreResolvedRoundRef.current = 0;
+
+      const now = Date.now();
+      const publicQ = buildPublicQuestion({
+        ...q,
+        timeLimit: 20,
+        startedAt: now,
+        endsAt: now + 20000,
+      });
+
+      console.log(`[UQ_PRIVATE_ANSWER]
+gameId=riddle-master
+questionId=${publicQ.id}
+correctAnswer=${privateSecretAnswerRef.current}
+owner=HOST
+path=rooms/${room.roomId}/private/host
+accessibleBeforeReveal=false`);
+
+      nextRound(publicQ);
     }
   }, [room?.gamePhase, isHost]);
 
-  // Reset round state on round change
+  // Reset round state
   useEffect(() => {
     setSelectedChoice(null);
     setTimer(20);
-    scoreCalculatedRef.current = false;
-
-    if (timerRef.current) clearInterval(timerRef.current);
-    timerRef.current = setInterval(() => {
-      setTimer((prev) => {
-        if (prev <= 1) {
-          clearInterval(timerRef.current!);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
+    feedbackPlayedRoundRef.current = 0;
   }, [room?.currentRound]);
 
-  const riddleText = room?.currentQuestion?.text || 'อะไรเอ่ย?';
-  const options = room?.currentQuestion?.options || ['ตัวเลือก A', 'ตัวเลือก B', 'ตัวเลือก C', 'ตัวเลือก D'];
-  const correctAnswer = room?.currentQuestion?.answer || options[0];
-  const metadata = room?.currentQuestion?.metadata || {};
-  const hint1 = metadata.hint1 || room?.currentQuestion?.hint || 'สังเกตลักษณะการใช้งาน';
-  const hint2 = metadata.hint2 || 'คำใบ้เพิ่มเติมสำหรับการทาย';
-  const explanation = metadata.explanation || (room?.currentQuestion as any)?.explanation || 'คำตอบที่ถูกต้องตามปริศนา';
-
-  const isRevealed = Boolean(room?.revealed || room?.gamePhase === 'revealing');
-  const isSubmitted = (room?.submittedPlayers || []).includes(playerId || '');
-  const allSubmitted = (room?.submittedPlayers || []).length >= Object.keys(room?.players || {}).length;
-
-  // Auto-reveal when all submitted or time expires
+  // Authoritative Timeline Timer
   useEffect(() => {
-    if ((allSubmitted || timer === 0) && !isRevealed && isHost && room?.gamePhase !== 'revealing') {
-      revealAnswers();
-    }
-  }, [allSubmitted, timer, isRevealed, isHost]);
+    if (!room?.currentQuestion?.endsAt || isRevealed) return;
 
-  // Answer selection
+    const updateTimer = () => {
+      const endsAt = room.currentQuestion!.endsAt!;
+      const diff = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+      setTimer(diff);
+
+      if (diff <= 0 && isHost && room.gamePhase === 'answering') {
+        resolveRoundAuthoritative();
+      }
+    };
+
+    updateTimer();
+    const interval = setInterval(updateTimer, 250);
+    return () => clearInterval(interval);
+  }, [room?.currentQuestion?.endsAt, isRevealed, isHost, room?.gamePhase, resolveRoundAuthoritative]);
+
+  // Auto-reveal when all submitted
+  useEffect(() => {
+    if (room && isHost && room.gamePhase === 'answering' && isAllPlayersSubmitted(room)) {
+      resolveRoundAuthoritative();
+    }
+  }, [room?.submittedPlayers, room?.players, isHost, room?.gamePhase, resolveRoundAuthoritative]);
+
+  // Feedback on reveal
+  useEffect(() => {
+    if (isRevealed && room?.revealedAnswer && feedbackPlayedRoundRef.current !== currentRoundNum) {
+      feedbackPlayedRoundRef.current = currentRoundNum;
+      const rawAns = room.answers?.[playerId || ''];
+      let myChoice = rawAns || selectedChoice || '';
+      try {
+        const parsed = JSON.parse(rawAns);
+        if (parsed && typeof parsed === 'object' && parsed.selectedAnswer !== undefined) {
+          myChoice = String(parsed.selectedAnswer);
+        }
+      } catch {}
+
+      const isCorrect = Boolean(
+        myChoice && room.revealedAnswer &&
+        myChoice.trim().toLowerCase() === room.revealedAnswer.trim().toLowerCase()
+      );
+
+      if (isCorrect) {
+        sound.playCorrect();
+        hapticService.success();
+        setScorePopType('correct');
+        setScorePopPoints(1000);
+      } else {
+        sound.playWrong();
+        hapticService.error();
+        setScorePopType('wrong');
+        setScorePopPoints(0);
+      }
+      setScoreTrigger((prev) => prev + 1);
+    }
+  }, [isRevealed, room?.revealedAnswer, currentRoundNum, playerId, selectedChoice, room?.answers]);
+
   const handleSelectChoice = (choice: string) => {
     if (isSubmitted || isRevealed || timer === 0) return;
     setSelectedChoice(choice);
     sound.playClick();
 
-    const isCorrect = choice === correctAnswer;
-    let baseScore = 0;
-    if (isCorrect) {
-      sound.playCorrect();
-      hapticService.success();
-      // Calculate hint tier: 0 hints (timer > 12) = 1000, 1 hint (timer 6-12) = 700, 2 hints (timer < 6) = 400
-      const hintTierBonus = timer >= 12 ? 1000 : timer >= 6 ? 700 : 400;
-      const speedBonus = timer * 10;
-      baseScore = hintTierBonus + speedBonus;
-      setScorePopType('correct');
-      setScorePopPoints(baseScore);
-      setScoreTrigger((prev) => prev + 1);
-    } else {
-      sound.playWrong();
-      hapticService.error();
-      setScorePopType('wrong');
-      setScorePopPoints(0);
-      setScoreTrigger((prev) => prev + 1);
-    }
+    const now = Date.now();
+    const actionId = `uq_riddle-master_${currentRoundNum}_${playerId}_${now}`;
+    const payload: UniversalQuizActionPayload = {
+      actionId,
+      gameId: 'riddle-master',
+      playerId: playerId || '',
+      round: currentRoundNum,
+      questionId: room?.currentQuestion?.id || `q-${currentRoundNum}`,
+      selectedAnswer: choice,
+      timestamp: now,
+    };
 
-    submitAnswer(JSON.stringify({ choice, isCorrect, score: baseScore, timerAtSubmit: timer }));
+    console.log(`[UQ_SUBMIT]
+gameId=riddle-master
+playerId=${playerId}
+questionId=${payload.questionId}
+selectedAnswer=${choice}
+actionId=${actionId}
+containsCorrectAnswer=false
+accepted=true`);
+
+    submitAnswer(JSON.stringify(payload));
   };
-
-  // Authoritative score update on host
-  useEffect(() => {
-    if (isRevealed && !scoreCalculatedRef.current && isHost && room?.answers) {
-      scoreCalculatedRef.current = true;
-      const currentScores = room.scores || {};
-      const newScores = { ...currentScores };
-
-      for (const [pId, rawAns] of Object.entries(room.answers)) {
-        try {
-          const parsed = JSON.parse(rawAns);
-          if (parsed.isCorrect && parsed.score) {
-            newScores[pId] = (newScores[pId] || 0) + parsed.score;
-          }
-        } catch {}
-      }
-
-      updateScores(newScores);
-    }
-  }, [isRevealed, isHost, room?.answers]);
 
   return (
     <div className="flex-1 flex flex-col items-center justify-between p-4 max-w-xl mx-auto w-full select-none">
@@ -179,7 +308,7 @@ export function RiddleMaster() {
       {/* Main Container */}
       <div className="flex-1 w-full flex flex-col items-center justify-center my-auto space-y-4">
         {/* Riddle Question Card */}
-        <div className="w-full bg-gradient-to-br from-indigo-900 via-indigo-800 to-indigo-700 text-white rounded-3xl p-6 shadow-xl border border-indigo-700 text-center relative overflow-hidden">
+        <div className="w-full bg-linear-to-br from-indigo-900 via-indigo-800 to-indigo-700 text-white rounded-3xl p-6 shadow-xl border border-indigo-700 text-center relative overflow-hidden">
           <div className="inline-flex p-2 bg-white/10 rounded-xl text-xs font-black mb-3">
             ❓ ปริศนาอะไรเอ่ย?
           </div>
@@ -190,7 +319,6 @@ export function RiddleMaster() {
 
         {/* Progressive Hints Section */}
         <div className="w-full space-y-2">
-          {/* Hint 1 (Unlocks at <= 12s) */}
           <div className={`p-3.5 rounded-2xl border transition-all text-xs font-bold flex items-center gap-2.5 ${
             timer <= 12 || isRevealed
               ? 'bg-amber-50 border-amber-200 text-amber-900 shadow-xs'
@@ -202,7 +330,6 @@ export function RiddleMaster() {
             </span>
           </div>
 
-          {/* Hint 2 (Unlocks at <= 6s) */}
           <div className={`p-3.5 rounded-2xl border transition-all text-xs font-bold flex items-center gap-2.5 ${
             timer <= 6 || isRevealed
               ? 'bg-indigo-50 border-indigo-200 text-indigo-900 shadow-xs'
@@ -219,7 +346,7 @@ export function RiddleMaster() {
         <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-3">
           {options.map((opt, idx) => {
             const isSelected = selectedChoice === opt;
-            const isCorrectChoice = opt === correctAnswer;
+            const isCorrectChoice = opt === revealedAnswer;
 
             let buttonStyle = 'bg-white border-slate-200 hover:border-indigo-300 text-slate-800';
             if (isRevealed) {
@@ -257,7 +384,7 @@ export function RiddleMaster() {
             className="w-full bg-white rounded-3xl p-5 border border-slate-200 shadow-lg text-center"
           >
             <div className="text-xs font-black text-slate-400 uppercase mb-1">เฉลยและคำอธิบาย:</div>
-            <div className="text-xl font-black text-emerald-600 mb-1">{correctAnswer}</div>
+            <div className="text-xl font-black text-emerald-600 mb-1">{revealedAnswer}</div>
             <p className="text-xs font-medium text-slate-600 mb-4">{explanation}</p>
 
             {isHost && (

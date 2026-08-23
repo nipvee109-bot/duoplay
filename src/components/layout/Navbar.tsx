@@ -4,6 +4,7 @@ import { Gamepad2, User, Sparkles, Volume2, VolumeX, Globe, Trophy, ShoppingBag,
 import { profileService, GuestProfile } from '../../services/profileService';
 import { economyService } from '../../services/economyService';
 import { friendService } from '../../services/friendService';
+import { inviteService } from '../../services/inviteService';
 import { ProfileModal } from '../profile/ProfileModal';
 import { sound } from '../../utils/sound';
 
@@ -12,23 +13,31 @@ export function Navbar() {
   const isHome = location.pathname === '/';
   const [profile, setProfile] = useState<GuestProfile>(() => profileService.getProfile());
   const [coins, setCoins] = useState(() => economyService.getBalance());
-  const [friendRequestsCount, setFriendRequestsCount] = useState(() => friendService.getFriendRequests().length);
+  const [friendRequestsCount, setFriendRequestsCount] = useState(
+    () => friendService.getFriendRequests().length + inviteService.getIncomingInvites().length
+  );
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSoundOn, setIsSoundOn] = useState(() => sound.enabled);
 
   useEffect(() => {
     const handleProfileUpdate = () => setProfile(profileService.getProfile());
     const handleCoinUpdate = () => setCoins(economyService.getBalance());
-    const handleRequestsUpdate = () => setFriendRequestsCount(friendService.getFriendRequests().length);
+    const handleRequestsUpdate = () => {
+      setFriendRequestsCount(
+        friendService.getFriendRequests().length + inviteService.getIncomingInvites().length
+      );
+    };
 
     window.addEventListener('duoplay_profile_updated', handleProfileUpdate);
     window.addEventListener('duoplay_coins_updated', handleCoinUpdate);
     window.addEventListener('duoplay_notifications_updated', handleRequestsUpdate);
+    window.addEventListener('duoplay_invites_updated', handleRequestsUpdate);
 
     return () => {
       window.removeEventListener('duoplay_profile_updated', handleProfileUpdate);
       window.removeEventListener('duoplay_coins_updated', handleCoinUpdate);
       window.removeEventListener('duoplay_notifications_updated', handleRequestsUpdate);
+      window.removeEventListener('duoplay_invites_updated', handleRequestsUpdate);
     };
   }, []);
 
@@ -72,15 +81,6 @@ export function Navbar() {
             }`}
           >
             <Globe className="w-4 h-4 text-indigo-500" /> ห้องสาธารณะ
-          </Link>
-
-          <Link
-            to="/leaderboard"
-            className={`text-sm font-bold transition-colors flex items-center gap-1 ${
-              location.pathname === '/leaderboard' ? 'text-indigo-600' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Trophy className="w-4 h-4 text-amber-500" /> อันดับโลก
           </Link>
 
           <Link

@@ -82,6 +82,10 @@ const testScripts = [
   'scripts/phase61/game-variety-audit.ts',
   'scripts/phase61/multi-game-room-test.ts',
   'scripts/phase62/content-replayability-test.ts',
+  'scripts/phase70/run-phase70-security.ts',
+  'scripts/phase71/run-phase71-tests.ts',
+  'scripts/phase72/run-phase72-tests.ts',
+  'scripts/phase73/run-phase73-tests.ts',
 ];
 
 console.log('🚀 Running all DuoPlay QA and Reliability test suites...\n');

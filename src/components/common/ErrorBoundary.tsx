@@ -23,6 +23,21 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
+    const route = typeof window !== 'undefined' ? window.location.pathname : '';
+    console.error(`[GLOBAL_RESULT_ERROR]
+message=${error.message}
+name=${error.name}
+stack=${error.stack || errorInfo.componentStack}
+component=ErrorBoundary
+route=${route}
+timestamp=${Date.now()}`);
+
+    console.error(`[GLOBAL_ERROR_BOUNDARY]
+route=${route}
+component=ErrorBoundary
+error=${error.message}
+stack=${error.stack || errorInfo.componentStack}`);
+
     errorMonitoring.captureError({
       message: error.message,
       stack: errorInfo.componentStack || error.stack,
@@ -54,10 +69,10 @@ export class ErrorBoundary extends Component<Props, State> {
             </p>
 
             <div className="flex flex-col gap-2.5">
-              <Button onClick={this.handleReload} size="lg" className="w-full font-bold py-4 text-xs">
+              <Button onClick={this.handleReload} size="lg" className="w-full font-bold py-4 text-xs cursor-pointer">
                 <RotateCcw className="w-4 h-4 mr-1.5" /> โหลดหน้าใหม่อีกครั้ง
               </Button>
-              <Button onClick={this.handleGoHome} variant="outline" size="lg" className="w-full font-bold py-4 text-xs">
+              <Button onClick={this.handleGoHome} variant="outline" size="lg" className="w-full font-bold py-4 text-xs cursor-pointer">
                 <Home className="w-4 h-4 mr-1.5" /> กลับหน้าแรก
               </Button>
             </div>
@@ -69,3 +84,4 @@ export class ErrorBoundary extends Component<Props, State> {
     return this.props.children;
   }
 }
+export default ErrorBoundary;
