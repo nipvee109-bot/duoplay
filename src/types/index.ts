@@ -71,6 +71,9 @@ export type GameType =
   | 'turbo-race'
   | 'battle-arena'
   | 'mini-golf'
+  | 'linked'
+  | 'chaos-rush'
+  | 'the-haunting'
   | (string & {});
 
 export type RoomStatus = 'waiting' | 'playing' | 'finished';

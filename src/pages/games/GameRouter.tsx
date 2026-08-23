@@ -59,6 +59,9 @@ import { SignalHunt } from './SignalHunt';
 import { PulseSync } from './PulseSync';
 import { MemoryGrid } from './MemoryGrid';
 import { SignalSketch } from './SignalSketch';
+import { Linked } from './Linked';
+import { ChaosRush } from './ChaosRush';
+import { TheHaunting } from './TheHaunting';
 import { UniversalGame } from './UniversalGame';
 
 interface ErrorBoundaryProps {
@@ -214,10 +217,15 @@ export function GameRouter() {
     'pulse-sync': <PulseSync />,
     'memory-grid': <MemoryGrid />,
     'signal-sketch': <SignalSketch />,
+    'linked': <Linked />,
+    'chaos-rush': <ChaosRush />,
+    'the-haunting': <TheHaunting />,
   };
 
   const activeGameId = gameId || room.gameType;
   const GameComponent = gameMap[activeGameId] || <UniversalGame gameId={activeGameId} />;
+
+  const isFullViewport3DGame = activeGameId === '3d-mini-arena' || activeGameId === 'the-haunting';
 
   const handleLeave = async () => {
     if (window.confirm('คุณต้องการออกจากเกมใช่หรือไม่?')) {
@@ -227,8 +235,8 @@ export function GameRouter() {
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50 relative">
-      {activeGameId !== '3d-mini-arena' && (
+    <div className={`flex flex-col ${isFullViewport3DGame ? 'h-[100dvh] w-screen overflow-hidden bg-black' : 'min-h-screen bg-slate-50'} relative`}>
+      {!isFullViewport3DGame && (
         <header className="bg-white border-b border-slate-200 px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between shadow-xs sticky top-0 z-30">
           <div className="flex items-center gap-2 sm:gap-3">
             <Button variant="ghost" size="sm" onClick={handleLeave} className="text-slate-500 p-2">
@@ -279,15 +287,15 @@ export function GameRouter() {
         gameId={activeGameId}
       />
 
-      <main className="flex-1 flex flex-col w-full pb-16">
-        <GameRecoveryBanner />
+      <main className={`flex-1 flex flex-col w-full ${isFullViewport3DGame ? 'h-full overflow-hidden' : 'pb-16'}`}>
+        {!isFullViewport3DGame && <GameRecoveryBanner />}
         <GameErrorBoundary key={`${room.roomId}_${activeGameId}_${room.gameSessionId || room.currentRound || 1}`} fallbackCode={room.roomCode}>
           {GameComponent}
         </GameErrorBoundary>
       </main>
 
-      {/* Floating Reactions Layer (Trigger hidden in 3d-mini-arena to prevent covering HUD/Push) */}
-      <FloatingReactions hideTrigger={activeGameId === '3d-mini-arena'} />
+      {/* Floating Reactions Layer (Trigger hidden in full-viewport 3D games to prevent covering HUD/Controls) */}
+      <FloatingReactions hideTrigger={isFullViewport3DGame} />
     </div>
   );
 }

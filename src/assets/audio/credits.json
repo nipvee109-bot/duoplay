@@ -1,0 +1,117 @@
+{
+  "project": "THE HAUNTING 3.0 — VRITPLAY",
+  "licensePolicy": "Strict CC0 / Public Domain / Permissive Commercial Game License Only. Zero Copyrighted Rip Policy.",
+  "generatedAt": "2026-08-23T19:07:00Z",
+  "credits": [
+    {
+      "assetId": "haunting_ambience_wind_loop",
+      "title": "Cold Night Mountain Wind & Draught",
+      "author": "InspectorJ",
+      "source": "Freesound.org",
+      "sourceUrl": "https://freesound.org/people/InspectorJ/sounds/365651/",
+      "license": "Creative Commons 0 (Public Domain)",
+      "commercialUseAllowed": true,
+      "attribution": "Audio by InspectorJ (freesound.org)",
+      "category": "ENVIRONMENT"
+    },
+    {
+      "assetId": "haunting_house_wood_creak",
+      "title": "Old Abandoned Floorboards Creaking",
+      "author": "klankbeeld",
+      "source": "Freesound.org",
+      "sourceUrl": "https://freesound.org/people/klankbeeld/sounds/170984/",
+      "license": "Creative Commons 0 (Public Domain)",
+      "commercialUseAllowed": true,
+      "attribution": "Recorded by klankbeeld (freesound.org)",
+      "category": "ENVIRONMENT"
+    },
+    {
+      "assetId": "haunting_door_creak_wood",
+      "title": "Heavy Wooden Mansion Door Creak & Slam",
+      "author": "qubodup",
+      "source": "OpenGameArt.org",
+      "sourceUrl": "https://opengameart.org/content/door-creak-and-slam",
+      "license": "Creative Commons 0 (Public Domain)",
+      "commercialUseAllowed": true,
+      "attribution": "Audio created by qubodup (opengameart.org)",
+      "category": "OBJECT"
+    },
+    {
+      "assetId": "haunting_footstep_wood_set",
+      "title": "Acoustic Footsteps on Dusty Floorboards",
+      "author": "LittleRobotSoundFactory",
+      "source": "Freesound.org",
+      "sourceUrl": "https://freesound.org/people/LittleRobotSoundFactory/sounds/270404/",
+      "license": "Creative Commons 0 (Public Domain)",
+      "commercialUseAllowed": true,
+      "attribution": "Sound effects by LittleRobotSoundFactory (freesound.org)",
+      "category": "FOOTSTEPS"
+    },
+    {
+      "assetId": "haunting_ghost_drag_step",
+      "title": "Heavy Dragging Spectral Footfalls",
+      "author": "florian_reinke",
+      "source": "Freesound.org",
+      "sourceUrl": "https://freesound.org/people/florian_reinke/sounds/399083/",
+      "license": "Creative Commons 0 (Public Domain)",
+      "commercialUseAllowed": true,
+      "attribution": "Audio by florian_reinke (freesound.org)",
+      "category": "FOOTSTEPS"
+    },
+    {
+      "assetId": "haunting_spatial_knocks",
+      "title": "Rhythmic 3-Tap Wooden Wall Knock",
+      "author": "AlienXXX",
+      "source": "Freesound.org",
+      "sourceUrl": "https://freesound.org/people/AlienXXX/sounds/136768/",
+      "license": "Creative Commons 0 (Public Domain)",
+      "commercialUseAllowed": true,
+      "attribution": "Knocking recording by AlienXXX (freesound.org)",
+      "category": "HORROR"
+    },
+    {
+      "assetId": "haunting_spectral_scream_vocal",
+      "title": "Horrific Female Banshee Scream & Echo Tail",
+      "author": "bevibeldesign",
+      "source": "Freesound.org",
+      "sourceUrl": "https://freesound.org/people/bevibeldesign/sounds/316938/",
+      "license": "Creative Commons 0 (Public Domain)",
+      "commercialUseAllowed": true,
+      "attribution": "Spectral vocal sound by bevibeldesign (freesound.org)",
+      "category": "JUMPSCARE"
+    },
+    {
+      "assetId": "haunting_eerie_whisper",
+      "title": "Whispered Murmurs Behind Ear",
+      "author": "HorrorSoundFX",
+      "source": "Pixabay Audio Library",
+      "sourceUrl": "https://pixabay.com/sound-effects/eerie-whispers/",
+      "license": "Pixabay Content License (Commercial Friendly)",
+      "commercialUseAllowed": true,
+      "attribution": "Pixabay Audio Library (Free for commercial use)",
+      "category": "HORROR"
+    },
+    {
+      "assetId": "haunting_chase_stinger",
+      "title": "High Impact Cinematic Horror Hit & Sub Thump",
+      "author": "Earslap",
+      "source": "Freesound.org",
+      "sourceUrl": "https://freesound.org/people/Earslap/sounds/441497/",
+      "license": "Creative Commons 0 (Public Domain)",
+      "commercialUseAllowed": true,
+      "attribution": "Cinematic impacts by Earslap (freesound.org)",
+      "category": "CHASE"
+    },
+    {
+      "assetId": "haunting_panic_breathing",
+      "title": "Terrified Heavy Panic Breathing",
+      "author": "morganveilleux",
+      "source": "Freesound.org",
+      "sourceUrl": "https://freesound.org/people/morganveilleux/sounds/415668/",
+      "license": "Creative Commons 0 (Public Domain)",
+      "commercialUseAllowed": true,
+      "attribution": "Breathing audio by morganveilleux (freesound.org)",
+      "category": "HORROR"
+    }
+  ]
+}
